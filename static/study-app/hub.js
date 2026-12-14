@@ -32,7 +32,7 @@ if(cssURL){
 const base=document.createElement('div');base.className='app';
 base.innerHTML='<div class="mobilehead"></div><aside class="side"></aside><div class="workspace"><div id="alert" role="alert"></div><div id="main"></div></div><dialog id="dialog" aria-label="学习中心"></dialog><div role="status" id="notice"></div>';root.append(base);
 const main=$('#main'),dialog=$('#dialog');
-const {links,algorithms:algo,legacy,modulesLLM,syllabus,weeksLLM}=window.studyCourses;
+const {links,algorithms:algo,legacy,modulesLLM,syllabus,weeksLLM,readingGuide=[]}=window.studyCourses;
 const icons={
 map:'<path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16"/>',
 calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>',
@@ -97,6 +97,9 @@ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 
 const oldKey='studymap.python.24.v1', storageKey='studymap.independent.v2';
 const algKeys=['ds','p0','p1','note','d2','d7'], llmKeys=['learn','build','test'];
+// Existing tasks retain user-entered estimates and dates.
+const minutes={learn:180,build:300,test:120,ds:60,p0:60,p1:60,p2:60,note:15,d2:30,d7:15};
+const offsets={learn:0,build:2,test:5,ds:0,p0:0,p1:0,note:0,d2:1,d7:6};
 const validIndex='(?:[0-9]|1[0-9]|2[0-3])', dsFlag=new RegExp('^'+validIndex+'-(ds|p[012]|note|d[27])$');
 function validRecord(collection,obj){
  if(!obj||typeof obj!=='object'||Array.isArray(obj))throw Error('invalid');
@@ -120,8 +123,8 @@ function parseData({format,values}){
 }
 const algoShort=['数组与哈希','排序与查找','树与堆','图与回溯','贪心与动规','综合练习'];
 const courses={
- llm:{name:'大语言模型原理与实现',short:'大语言模型',keys:llmKeys,modules:modulesLLM,hours:'10–12',weeks:weeksLLM.map(([title,question,learn,build,test,answer,refs])=>({title,question,learn,build,test,answer,refs})),about:'从 Python 起步，亲手训练一个能续写文本的小型 GPT。'},
- algo:{name:'数据结构与算法',short:'数据结构与算法',keys:algKeys,hours:'5',modules:algo.modules.map(([name,topics,goal],i)=>[algoShort[i],name,4,6+i,topics,goal]),weeks:algo.weeks.map(w=>({title:w.algorithm,question:w.algoTask,refs:w.algoRefs,questions:w.questions})),about:'用 Python 实现常用结构，练习从分析题意到独立写出解法。'}
+ llm:{name:'大语言模型原理与实现',short:'大语言模型',keys:llmKeys,modules:modulesLLM,hours:'10–12',weeks:weeksLLM.map(([title,question,learn,build,test,answer,refs],i)=>({title,question,learn,build,test,answer,refs,guide:readingGuide[i]})),about:'从 Python 起步，亲手训练一个能续写文本的小型 GPT。'},
+ algo:{name:'数据结构与算法',short:'数据结构与算法',keys:algKeys,hours:'5',modules:algo.modules.map(([name,topics,goal],i)=>[algoShort[i],name,4,6+i,topics,goal]),weeks:algo.weeks.map(w=>({title:w.algorithm,question:w.algoTask,refs:w.algoRefs,questions:w.questions,check:w.check})),about:'用 Python 实现常用结构，练习从分析题意到独立写出解法。'}
 };
 for(const c of Object.values(courses)){
  let start=0;
@@ -181,7 +184,7 @@ function detail(m){
  }).join('')}</div></section>`;
 }
 function syllabusBlock(){
- return `<details class="card reading"><summary>${ico('book')}大学课程与阅读指南${ico('down')}</summary><p>这份 20 周计划按 Python 起点重新编排。每周先读第一份材料，其他链接用于查漏补缺。大学课程只选相关章节，无需修完全部课程或原版作业。</p>
+ return `<details class="card reading"><summary>${ico('book')}大学课程与阅读指南${ico('down')}</summary><p>这份 20 周计划按 Python 起点重新编排。按每周的阅读提示选章节。第 1–7 周先补数学和训练循环，再借用大学课程的语言建模实验。大学课程只选相关章节，无需修完全部课程或原版作业。</p>
  <div class="syllabus">${syllabus.map(([t,k,w,d])=>`<div>${external(t,k)}<b>${w}</b><p>${d}</p></div>`).join('')}</div>
  <p>中文主线采用《深入浅出 PyTorch》和《Happy-LLM》选章。SLP 指 Jurafsky 与 Martin 的《Speech and Language Processing》。本阶段只学习通用原理与小规模实验。</p>${refs([['深入浅出 PyTorch','py'],['Happy-LLM','happy'],['SLP · 在线教材','slp']])}</details>`
 }
@@ -213,12 +216,13 @@ function renderWeek(){
  <section><h3>独立验收</h3>${task(i,'test','自测',w.test)}
  <details class="answer"><summary>对照参考答案 ${ico('down',17)}</summary><p>${w.answer}</p></details></section>`:
  `<section>${label('net','理解与实现')}<h2>${w.title}</h2>${task(i,'ds','练习',w.question)}</section>
- <section><h3>本周算法题</h3>${w.questions.map((q,j)=>problem(q,i,j)).join('')}<small>点击题名打开力扣。选做题单独统计。</small></section>
+ <section><h3>本周算法题</h3>${w.questions.map((q,j)=>problem(q,i,j)).join('')}<small>点击题名打开力扣。选做题单独统计，不影响本周完成。</small></section>
+ ${w.check?`<section><h3>独立验收</h3><p>${esc(w.check[0])}</p><details class="answer"><summary>对照思路 ${ico('down',17)}</summary><p>${esc(w.check[1])}</p></details></section>`:''}
  <section><h3>复盘与重做</h3>${task(i,'note','当天','选一道核心题，用反例说明原思路的漏洞，再写出时空复杂度。')}${task(i,'d2','第 2 天','合上题解，从空白重写核心题，检查边界样例。')}${task(i,'d7','第 7 天','独立重做仍易错的题，口述关键条件和正确性理由。')}</section>`}
  </article>
  <aside class="card panel">
- <section><div id="weekstat"></div><div class="rowbuttons"><button class="btn primary" data-action="plan">安排本周任务</button></div><p class="muted budget">${isLLM?'建议用 3 小时阅读，5 小时写代码，2 小时验收。还有余力再用 2 小时补缺。':algo.method[0][1]}</p></section>
- <section><h3>${isLLM?'本周阅读':'参考资料'}</h3>${refs(w.refs)}<p class="mini hint">先看第一份，遇到问题再查其余材料。</p></section>
+ <section><div id="weekstat"></div><div class="rowbuttons"><button class="btn primary" data-action="plan">安排本周任务</button></div><p class="muted budget">${isLLM?'必做 10 小时。阅读 2 次 × 90 分钟，实验 3 次 × 100 分钟，自测和复盘 2 次 × 60 分钟。另留 0–2 小时补缺。':algo.method[0][1]}</p></section>
+ <section><h3>${isLLM?'本周阅读':'参考资料'}</h3>${refs(w.refs)}<p class="mini hint">${esc(w.guide||'先读第一份材料，动手写完后用本周的独立验收题检查理解。')}</p></section>
  <section>${note('本周笔记',isLLM?'我解决了什么问题？记录关键公式、实验结果和仍然不懂的地方。':'题号、解题思路、反例、时空复杂度、下次重做日期……','memo'+i)}</section>
  </aside></div>
  <div class="between botnav">${i?link(-1):`<a class="btn" href="#${course}">学习路线</a>`}
@@ -298,7 +302,7 @@ function courseSearch(){
 function hits(q){
  const needle=q.toLowerCase().trim(),results=[];
  C.weeks.forEach((w,i)=>{
-  const text=[`第 ${i+1} 周`,`第${i+1}周`,w.title,w.question,w.stage.title,w.learn,w.build,w.test,w.answer,...w.refs.map(r=>r[0])].join(' ').toLowerCase();
+  const text=[`第 ${i+1} 周`,`第${i+1}周`,w.title,w.question,w.stage.title,w.learn,w.build,w.test,w.answer,w.guide,...(w.check||[]),...w.refs.map(r=>r[0])].join(' ').toLowerCase();
   if(!needle||text.includes(needle))results.push(`<a class="result" href="${wk(i)}"><span>${w.title}</span><small>第 ${i+1} 周</small></a>`);
   if(needle&&!isLLM)w.questions.forEach(q=>{
    if((q.id+' '+q.name).toLowerCase().includes(needle))results.push(`<a class="result" href="${wk(i)}"><span>${q.id}. ${q.name}</span><small>第 ${i+1} 周 · 题目</small></a>`)
@@ -327,7 +331,30 @@ const states=['待完成','进行中','已完成'],priorities=['普通','重要'
 let mem=blank(),db,transient=false,flashing,pending,writeQueue=Promise.resolve(),syncTab;
 let screen='today',scope='all',viewMode='list',project='',query='',calendarDay=today(),reviewTab='now',logDay=monday(today());
 const list=()=>Object.values(mem.tasks),pendingTasks=()=>list().filter(t=>t.state!==2),complete=()=>list().filter(t=>t.state===2);
-const dueReviews=()=>complete().filter(t=>t.next&&t.next<=today()).sort((a,b)=>a.next.localeCompare(b.next));
+// Weekly D2/D7 sessions and individual problem reviews share a single queue.
+const session=t=>/^algo\.\d+-d[27]$/.test(t.id);
+const planned=t=>t?.date&&t.state!==2;
+function covers(review,t){
+ if(!planned(review)||!t?.repeat||t.state!==2||!t.next||!t.finished||review.date<t.finished)return false;
+ const group=origin(review.id);
+ if(!group||!['p0','p1'].includes(origin(t.id)?.k)||origin(t.id).i!==group.i)return false;
+ if(review.date===t.next)return true;
+ // Keep specific follow-ups after a self-rating independent of the group.
+ if(t.reviews.length)return false;
+ if(group.k==='d2')return true;
+ return !!mem.algo[key(group.i,'d2')];
+}
+function reviewQueue(){
+ const queue=pendingTasks().filter(t=>session(t)&&t.date).map(t=>({...t,next:t.date}));
+ for(const t of complete()){
+  if(!t.repeat||!t.next)continue;
+  const o=origin(t.id);
+  if(o&&['p0','p1'].includes(o.k)&&['d2','d7'].some(k=>covers(mem.tasks[courseID('algo',o.i,k)],t)))continue;
+  queue.push(t)
+ }
+ return queue.sort((a,b)=>a.next.localeCompare(b.next))
+}
+const dueReviews=()=>reviewQueue().filter(t=>t.next<=today());
 const late=t=>t.state!==2&&(t.due?t.due<today():!!t.date&&t.date<today());
 const dayList=s=>list().filter(t=>t.date===s||(t.state!==2&&t.due===s)||t.finished===s);
 const neededToday=()=>dayList(today()).filter(t=>t.state!==2).sort((a,b)=>b.priority-a.priority);
@@ -344,11 +371,17 @@ function makeTask(id=uid()){
  const o=origin(id);if(!o)return t;
  const {k,i,w,name}=o,q=k[0]==='p'&&w.questions[Number(k[1])];
  const names={learn:'学习',build:'实验',test:'自测',ds:'理解与实现',note:'整理错题',d2:'第 2 天重做',d7:'第 7 天重做'};
- const minutes={learn:90,build:120,test:30,ds:45,p0:45,p1:45,p2:45,note:15,d2:30,d7:30};
  return {...t,title:q?`LeetCode ${q.id} · ${q.name}`:`${names[k]} · ${w.title}`,project:name,minutes:minutes[k],repeat:!!q||k==='test',url:q?q.url:'',state:mem[o.c][key(i,k)]?2:0}
 }
 function mark(t,state){
- const o=origin(t.id),prior=t.state;t.state=state;
+ const o=origin(t.id),prior=t.state;
+ if(state===2&&prior!==2&&session(t)){
+  for(const k of ['p0','p1']){
+   const question=mem.tasks[courseID('algo',o.i,k)];
+   if(covers(t,question))question.next=add(today(),o.k==='d2'?5:7)
+  }
+ }
+ t.state=state;
  if(state===2&&prior!==2){t.finished=today();if(t.repeat)t.next=add(today(),1)}
  if(state!==2){t.finished='';t.next=''}
  if(o)mem[o.c][key(o.i,o.k)]=state===2;
@@ -459,7 +492,7 @@ function render(top=false){
  base.className='app '+screen;sidebar();
  if(['llm','algo'].includes(screen)){
   ({week:renderWeek,lab:renderLab,bank:renderBank,map:renderMap})[page]();
-  const tabs=[['学习路线','#'+course,'map'],['每周计划',wk(page==='week'?week:nextWeek()),'week'],isLLM?['综合实验','#llm/lab','lab']:['算法题库','#algo/bank','bank']];
+  const tabs=[['学习路线','#'+course,'map'],['每周计划',wk(page==='week'?week:page==='map'&&C.weeks[week].stage.i!==stage?C.stages[stage].start:nextWeek()),'week'],isLLM?['综合实验','#llm/lab','lab']:['算法题库','#algo/bank','bank']];
   main.insertAdjacentHTML('afterbegin',`<div class="courseheader"><div class="tabs">${tabs.map(([name,h,p])=>`<a class="${page===p?'sel':''}" href="${h}">${name}</a>`).join('')}</div>${button('search','搜索','search','action')}</div>`);
  }else ({today:dashboard,tasks:taskPage,calendar:calendarPage,projects:projectPage,review:reviewPage,stats:statsPage,settings})[screen]();
  document.title=(main.querySelector('h1')?.textContent||'Study')+" · Study Hub";
@@ -526,7 +559,7 @@ function dashboard(){
  ${ids.length?`<div class="suggest"><h3>本周推荐</h3>${ids.slice(0,3).map(id=>{const t=makeTask(id);return `<div class="suggestrow"><div>${esc(t.title)}<small>${timeText(t.minutes)}</small></div>${button('today','加入今天','add','action',id)}</div>`}).join('')}</div>`:''}</section>
  <aside><section class="card sheet"><div class="between"><h2>本周日程</h2><a class="action" href="#calendar">日历</a></div>
  ${range(7).map(i=>{const s=add(monday(day),i),a=dayList(s);return `<button class="dayline ${s===day?'cur':''}" data-action="date" data-id="${s}"><b>${weekDays[dt(s).getDay()]}</b><span>${dt(s).getDate()} 日</span><small>${a.length?a.filter(t=>t.state===2).length+' / '+a.length:'未安排'}</small></button>`}).join('')}</section>
- <div class="card sheet"><div class="between"><h2>复习提醒</h2><a class="action" href="#review">查看</a></div><p class="quiet">${dueReviews().length?'今天有 '+dueReviews().length+' 项待复习。':'完成自测或算法题后，次日会安排首次复习。'}</p></div></aside></div>`
+ <div class="card sheet"><div class="between"><h2>复习提醒</h2><a class="action" href="#review">查看</a></div><p class="quiet">${dueReviews().length?'今天有 '+dueReviews().length+' 项待复习。':'单题和自测完成后次日复习。按周安排的核心题合并重做。'}</p></div></aside></div>`
 }
 
 
@@ -554,7 +587,7 @@ function taskPage(){
 }
 function taskRows(){
  const subset=list().filter(t=>!project||t.project===project).filter(t=>(t.title+t.note).toLowerCase().includes(query.toLowerCase().trim())).filter(t=>({
-  all:true,inbox:!t.date&&!t.due&&t.state!==2,today:dayList(today()).includes(t),next:(t.date||t.due)>=today()&&(t.date||t.due)<=add(today(),6)&&t.state!==2,late:late(t),finished:t.state===2
+  all:true,inbox:!t.date&&!t.due&&t.state!==2,today:dayList(today()).includes(t),next:t.state!==2&&[t.date,t.due].some(d=>d>=today()&&d<=add(today(),6)),late:late(t),finished:t.state===2
  })[scope]).sort((a,b)=>(a.state===2)-(b.state===2)||b.priority-a.priority||(a.date||'z').localeCompare(b.date||'z'));
  $('#tasks').innerHTML=viewMode==='board'?`<div class="kanban">${states.map((s,i)=>{
  const ts=subset.filter(t=>t.state===i);return `<section data-lane="${i}"><h3>${s} · ${ts.length}</h3>${ts.map(t=>`<div draggable="true" data-drag="${t.id}">${row(t,true)}${select('move:'+t.id,t.state,states.map((s,j)=>[j,s]),'移动任务')}</div>`).join('')}</section>`
@@ -608,20 +641,49 @@ function commitTask(form,d){
  changed('任务已保存')
 }
 function planWeek(){
- const rows=C.keys.filter(k=>!done(week,k)).map((k,i)=>{
-  const id=courseID(course,week,k),t=mem.tasks[id]||makeTask(id);
-  const offset=({learn:0,build:2,test:5,ds:0,p0:1,p1:2,note:2,d2:3,d7:8})[k];
-  return `<label class="planline">${esc(t.title)}${textField(id,t.date||add(today(),offset),'date')}</label>`
+ const keys=C.keys.filter(k=>!done(week,k));
+ const existing=k=>mem.tasks[courseID(course,week,k)];
+ const priorStart=week?mem.tasks[courseID(course,week-1,C.keys[0])]?.date:'';
+ const initial=existing(C.keys[0])?.date||(priorStart&&add(priorStart,7)>today()?add(priorStart,7):today());
+ const rows=keys.map(k=>{
+  const id=courseID(course,week,k),t=existing(k)||makeTask(id);
+  return `<label class="planline"><span>${esc(t.title)}<small>${timeText(t.minutes)}${t.date?' · 原安排':''}</small></span>
+   ${textField(id,t.date||add(initial,offsets[k]),'date',`data-slot="${k}" data-minutes="${t.minutes}" ${t.date?'data-keep':''}`)}</label>`
  }).join('');
- show(popupTitle(`安排第 ${week+1} 周`)+`<p>为每项必做任务选择日期，清空日期可暂时跳过。已经安排过的任务会保留原日期。</p>${rows?`<form id="plan">${rows}${actions('保存安排')}</form>`:'本周必做任务已全部完成。'}`)
+ const note=isLLM?'日期为每段的开始日，预计时长是这一段的总量。阅读分两天，实验分三天，自测分两天。':'默认同一天做两道核心题，可分开安排。以较晚的练习日为第 1 天，自动排出次日和第 7 天。';
+ show(popupTitle(`安排第 ${week+1} 周`)+(rows?`<form id="plan">
+ <label class="planline"><b>起始日期</b>${textField('start',initial,'date','required')}</label>
+ <p class="quiet">${note}</p>${rows}
+ <p id="planTotal" aria-live="polite"></p><p class="quiet">只排未完成的必做项。改起始日保留已有和手调日期，清空单项可跳过，原安排不会被删除。</p>
+ ${actions('保存安排')}</form>`:'<p>本周必做任务已全部完成。</p>'));
+ if(rows)refreshPlan()
+}
+function refreshPlan(changedField){
+ const form=$('#plan'),start=form.elements.start.value,slots=$$('#plan [data-slot]');
+ if(changedField?.dataset.slot)changedField.dataset.keep='';
+ const auto=(el,value)=>{if(el&&!el.hasAttribute('data-keep'))el.value=value};
+ if(start&&changedField?.name==='start')for(const el of slots)auto(el,add(start,offsets[el.dataset.slot]));
+ if(course==='algo'){
+  const field=k=>form.elements.namedItem(courseID(course,week,k));
+  const practice=['p0','p1'].map(k=>{
+   const t=mem.tasks[courseID(course,week,k)];
+   return field(k)?.value??(t?.finished||t?.date)
+  }).filter(Boolean).sort().at(-1);
+  if(practice){
+   auto(field('note'),practice);
+   for(const k of ['d2','d7'])auto(field(k),add(practice,offsets[k]))
+  }
+ }
+ const selected=slots.filter(el=>el.value);
+ $('#planTotal').textContent=`已选 ${selected.length} 项 · 预计 ${timeText(selected.reduce((n,el)=>n+Number(el.dataset.minutes),0))}`
 }
 function reviewPage(){
- const items=complete().filter(t=>t.repeat),showItems=reviewTab==='now'?dueReviews():reviewTab==='later'?items.filter(t=>t.next>today()).sort((a,b)=>a.next.localeCompare(b.next)):items.filter(t=>t.reviews.length);
+ const showItems=reviewTab==='now'?dueReviews():reviewTab==='later'?reviewQueue().filter(t=>t.next>today()):complete().filter(t=>t.reviews.length);
  main.innerHTML=head('复习',`今天还有 ${dueReviews().length} 项待复习。回忆或重写之后，再评价掌握程度。`)+`<section class="card sheet">
  <div class="tabs">${[['now','待复习'],['later','即将复习'],['history','复习记录']].map(([a,t])=>button('reviewTab',t,'',reviewTab===a?'sel':'',a)).join('')}</div>
- ${showItems.map(t=>`<div class="reviewrow">${row(t)}<div class="tags"><span>下次 ${t.next}</span>${t.first&&+t.first?`<span>首次${['','独立完成','阅读提示','阅读题解'][+t.first]||''}</span>`:''}<span>已复习 ${t.reviews.length} 次</span></div>
+ ${showItems.map(t=>session(t)&&reviewTab!=='history'?`<div class="reviewrow">${row(t)}<p class="quiet">本周两道核心题合并重做。勾选后同时更新周计划。</p></div>`:`<div class="reviewrow">${row(t)}<div class="tags"><span>下次 ${t.next}</span>${t.first&&+t.first?`<span>首次${['','独立完成','阅读提示','阅读题解'][+t.first]||''}</span>`:''}<span>已复习 ${t.reviews.length} 次</span></div>
  ${reviewTab==='history'?t.reviews.map(r=>`<p class="quiet">${r.date}　${levels[r.level]}</p>`).join(''):`<div class="actions">${levels.map((s,i)=>button('rate',s,'','btn level'+i,t.id+'|'+i)).join('')}</div>`}</div>`).join('')||empty('暂无记录','完成算法题、LLM 自测或开启了复习的个人任务后，这里会自动更新。')}
- </section><div class="card sheet"><h3>如何安排复习</h3><p class="quiet">首次在完成次日复习。持续掌握时，后续间隔依次为 5、7、16、30 天。选择“没掌握”会重置到明天，“基本掌握”安排在 3 天后。可在任务中关闭复习。</p></div>`
+ </section><div class="card sheet"><h3>如何安排复习</h3><p class="quiet">按周安排的算法核心题合并为第 2 天和第 7 天两轮重做，与任务清单共用同一条记录。第 7 天完成后，开启复习的核心题在 7 天后转为单题复习。单独完成的题目和自测从次日开始复习。连续选“已掌握”时，后续间隔依次为 5、7、16、30 天。选择“没掌握”会重置到明天，“基本掌握”安排在 3 天后。可在任务中关闭复习。</p></div>`
 }
 function rate(id){
  const [k,s]=id.split('|'),t=mem.tasks[k],n=+s;t.reviews.push({level:n,date:today()});
@@ -777,6 +839,7 @@ root.addEventListener('input',e=>{
 });
 root.addEventListener('change',async e=>{
  const t=e.target,k=t.dataset.select;
+ if(t.closest('#plan')){refreshPlan(t);return}
  if(k==='week'){location.hash=wk(+t.value);return}
  if(k==='project'){project=t.value;taskRows();return}
  if(k?.startsWith('move:')){mark(mem.tasks[k.slice(5)],+t.value);changed();return}
@@ -806,6 +869,8 @@ root.addEventListener('click',e=>{
   stage=+el.dataset.stage;
   for(const node of $$('[data-stage]'))node.setAttribute('aria-pressed',String(node===el));
   $('#detail').innerHTML=detail(C.stages[stage]);
+  const activeWeek=nextWeek();
+  $('.courseheader .tabs a:nth-child(2)').href=wk(C.weeks[activeWeek].stage.i===stage?activeWeek:C.stages[stage].start);
   try{history.replaceState(null,'',mapLink(stage))}catch{location.hash=mapLink(stage)}
   if(window.innerWidth<760)$('#detail').scrollIntoView({block:'start'});
   return

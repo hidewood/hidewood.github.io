@@ -253,3 +253,13 @@ body:has(dialog[open]){overflow:hidden}
 :host([dark]) .path{background:radial-gradient(var(--dot) .85px,transparent .95px) 1px 1px/15px 15px}
 :host([dark]) .searchbox input{background:transparent}:host([dark]) .field,:host([dark]) select,:host([dark]) textarea{border-color:var(--stroke)}
 :host([dark]) .task:has(:checked),:host([dark]) .prob:has(:checked)>a,:host([dark]) .pq:has(:checked)>a{color:var(--faint)}
+
+#plan .planline span{min-width:0;overflow-wrap:anywhere}
+#plan .planline small{display:block;color:var(--faint)}
+#plan .planline input{flex:0 0 156px;min-width:0}
+#plan .quiet{font-size:.87rem;line-height:1.6}
+#planTotal{font-weight:600;color:var(--b);border-top:1px solid var(--stroke);padding-top:12px}
+@media(max-width:500px){
+ #plan .planline{flex-wrap:wrap;gap:4px}
+ #plan .planline input{flex:1 0 100%;max-width:100%;padding-block:7px}
+}

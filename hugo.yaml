@@ -48,6 +48,9 @@ menu:
     - name: Posts
       url: /
       weight: 10
+    - name: Study
+      url: /study/
+      weight: 15
     - name: Archive
       url: /archives/
       weight: 20

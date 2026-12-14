@@ -5,6 +5,12 @@
   body:has(#study-hub) > header { background:var(--theme);border-bottom:1px solid var(--border) }
   .main:has(#study-hub) { padding-block:26px }
   @media(max-width:760px){.main:has(#study-hub){padding-block:12px}}
+  @media(max-width:420px){
+    body:has(#study-hub) header #menu {
+      width:100%; justify-content:space-between; flex-wrap:wrap;
+      gap:0 8px; font-size:clamp(13px,4vw,16px); line-height:44px
+    }
+  }
 </style>
 {{/* Keep the URL in href. Hugo treats data-style as a CSS declaration. */}}
 <link id="study-css" rel="preload" as="style" href="{{ "study-app/style.css" | relURL }}?v=1">

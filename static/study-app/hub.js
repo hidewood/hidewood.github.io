@@ -6,8 +6,29 @@ const $=s=>root.querySelector(s), $$=s=>[...root.querySelectorAll(s)];
 const dark=()=>host.toggleAttribute('dark',document.documentElement.dataset.theme==='dark'||(document.documentElement.dataset.theme==='auto'&&matchMedia('(prefers-color-scheme:dark)').matches));
 dark();new MutationObserver(dark).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',dark);
-if(host.dataset.style){const link=document.createElement('link');link.rel='stylesheet';link.href=host.dataset.style;root.append(link)}
-else{root.append(document.querySelector('#inline').content.querySelector('#inline-style').cloneNode(true))}
+// Old cached HTML has no preload. Resolve relative to this script in that case.
+// The standalone HTML uses an inline script and a bundled stylesheet.
+const cssURL=document.querySelector('#study-css')?.href ||
+ (document.currentScript?.src ? new URL('style.css?v=1',document.currentScript.src).href : '');
+if(cssURL){
+ const placeholder=document.createElement('slot'),link=document.createElement('link');
+ link.rel='stylesheet';link.href=cssURL;
+ const ready=new Promise(resolve=>{
+  link.onload=()=>resolve(true);
+  link.onerror=()=>resolve(false);
+ });
+ root.append(placeholder,link);
+ if(!await ready){
+  const retry=document.createElement('button');
+  retry.type='button';retry.textContent='重新加载';
+  retry.onclick=()=>location.reload();
+  host.replaceChildren('学习中心样式加载失败，请检查网络后重试。 ',retry);
+  return
+ }
+ placeholder.remove();
+}else{
+ root.append(document.querySelector('#inline').content.querySelector('#inline-style').cloneNode(true))
+}
 const base=document.createElement('div');base.className='app';
 base.innerHTML='<div class="mobilehead"></div><aside class="side"></aside><div class="workspace"><div id="alert" role="alert"></div><div id="main"></div></div><dialog id="dialog" aria-label="学习中心"></dialog><div role="status" id="notice"></div>';root.append(base);
 const main=$('#main'),dialog=$('#dialog');
@@ -652,9 +673,9 @@ function importPreview(data){
  }catch{pending=null;flash('格式不正确，请选择 Study Hub 或 StudyMap 的 JSON 备份。')}
 }
 async function offline(){
- if(!host.dataset.style){flash('当前就是离线版本。');return}
+ if(!cssURL){flash('当前就是离线版本。');return}
  try{
-  const [css,data,code]=await Promise.all([host.dataset.style,...[...document.scripts].filter(s=>/\/study-app\/(course|hub)\.js/.test(s.src)).map(s=>s.src)].map(async u=>{const r=await fetch(u);if(!r.ok)throw Error();return r.text()}));
+  const [css,data,code]=await Promise.all([cssURL,...[...document.scripts].filter(s=>/\/study-app\/(course|hub)\.js/.test(s.src)).map(s=>s.src)].map(async u=>{const r=await fetch(u);if(!r.ok)throw Error();return r.text()}));
   if(!code||!data.includes('window.studyCourses'))throw Error();
   const clean=s=>s.replace(/<\/script/gi,'<\\/script');
   download('StudyHub.html',`<!doctype html><html lang="zh-CN" data-theme="auto"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Study Hub</title><style>body{max-width:1180px;margin:20px auto;padding:0 14px;background:#f4f6fa}@media(prefers-color-scheme:dark){body{background:#1d1e20}}</style><body><div id="study-hub"></div><template id="inline"><style id="inline-style">${css}</style></template><script>${clean(data)}\n${clean(code)}<\/script></body></html>`,'text/html')

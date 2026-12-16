@@ -9,7 +9,7 @@ matchMedia('(prefers-color-scheme:dark)').addEventListener('change',dark);
 // Old cached HTML has no preload. Resolve relative to this script in that case.
 // The standalone HTML uses an inline script and a bundled stylesheet.
 const cssURL=document.querySelector('#study-css')?.href ||
- (document.currentScript?.src ? new URL('style.css?v=3',document.currentScript.src).href : '');
+ (document.currentScript?.src ? new URL('style.css?v=4',document.currentScript.src).href : '');
 if(cssURL){
  const placeholder=document.createElement('slot'),link=document.createElement('link');
  link.rel='stylesheet';link.href=cssURL;
@@ -151,21 +151,33 @@ const note=(name,placeholder,key,rows=4)=>`<label class="noteform"><strong>${nam
 const progress=(n,d)=>`<span class="track" aria-hidden="true"><i style="width:${n*100/d}%"></i></span>`;
 const btn=(i,t)=>`<a class="btn primary start" href="${wk(i)}">${ico('play',16)}${t}</a>`;
 const checkbox=(i,k,title)=>`<input type="checkbox" aria-label="${esc(title)}" data-task="${key(i,k)}" ${done(i,k)?'checked':''}>`;
-const task=(i,k,name,text)=>`<label class="task">${checkbox(i,k,name+' · '+text)}<span><b>${name}</b>${esc(text)}</span></label>${scheduleAction(i,k)}`;
 const closeBtn=`<button class="close" data-action="close" aria-label="关闭">${ico('x')}</button>`;
 function summary(){
- const w=C.weeks.length,n=count(),max=w*C.keys.length,completed=C.weeks.filter((_,i)=>finished(i)).length;
+ const w=C.weeks.length,{n,total:max}=courseStatus(course),completed=C.weeks.filter((_,i)=>finished(i)).length;
  return `<div class="sumstat">${ico('flag',18)}<span>已完成 <b>${completed} / ${w}</b> 周</span></div>
  <div class="sumstat">${ico(isLLM?'list':'code',18)}<span>${isLLM?'必做任务':'核心题'} <b>${isLLM?n:count(['p0','p1'])} / ${isLLM?max:48}</b></span></div>
  ${isLLM?'':`<div class="sumstat">${ico('book',18)}<span>选做题 <b>${count(['p2'])} / 24</b></span></div>`}
  <div class="pct"><span>课程进度</span>${progress(n,max)}<b>${Math.round(n/max*100)}%</b></div>`;
 }
+function stageWeek(m){
+ const next=nextWeek();
+ if(next>=m.start&&next<m.end)return next;
+ const n=C.weeks.findIndex((_,i)=>i>=m.start&&i<m.end&&!finished(i));
+ return n<0?m.start:n
+}
+function stageActions(m){
+ const resume=nextWeek(),target=stageWeek(m),complete=C.weeks.every((_,i)=>finished(i));
+ const started=courseStatus(course).n>0;
+ const original=complete?'回顾最后一周':(started?'继续学习':'开始学习')+' · 第 '+(resume+1)+' 周';
+ return resume===target?btn(resume,original):
+  btn(target,'进入所选阶段 · 第 '+(target+1)+' 周')+`<a class="action" href="${wk(resume)}">${complete?'回顾最后一周':'原进度 · 第 '+(resume+1)+' 周'}</a>`
+}
 function renderMap(){
- const m=C.stages[stage],idx=nextWeek(),doneAll=C.weeks.every((_,i)=>finished(i));
+ const m=C.stages[stage];
  main.innerHTML=`<section class="intro">
  <div><h1 tabindex="-1">${C.name}</h1><p>${C.about}</p>
  <div class="meta"><span>${ico('layers',17)}${C.stages.length} 个模块</span><span>${ico('calendar',17)}${C.weeks.length} 周</span><span>${ico('clock',17)}每周约 ${C.hours} 小时</span>${isLLM?'':`<span>${ico('code',17)}72 道题</span>`}</div></div>
- ${btn(idx,doneAll?'回顾最后一周':(count()?'继续学习':'开始学习')+' · 第 '+(idx+1)+' 周')}</section>
+ <div class="stageactions">${stageActions(m)}</div></section>
  <section class="card board" aria-label="模块路线">
  <div class="path">${C.stages.map(s=>{
  const full=C.weeks.slice(s.start,s.end).every((_,j)=>finished(s.start+j));
@@ -182,10 +194,10 @@ function detail(m){
  return `<section class="module card"><div class="target">
  ${label(isLLM?'layers':'net',m.range)}<h2>${m.title}</h2><p>${m.why}</p>
  <div class="goal">${ico('flag',17)}<div><b>模块验收</b><p>${m.goal}</p></div></div></div>
- <div class="list"><div class="between"><h3>每周计划</h3><span class="mini">${m.len} 周</span></div>
+ <div class="list"><div class="between"><h3>每周计划</h3><a href="${wk(stageWeek(m))}" class="action">进入第 ${stageWeek(m)+1} 周 ${ico('play',14)}</a></div>
  ${C.weeks.slice(m.start,m.end).map((w,j)=>{
- const i=m.start+j;
- return `<a class="weekrow" href="${wk(i)}"><span class="weekno">第 ${i+1} 周</span><div><strong>${w.title}</strong><p>${w.question}</p></div><span class="frac ${finished(i)?'complete':''}">${finished(i)?ico('check',15)+'完成':nweek(i)+' / '+C.keys.length}</span></a>`
+ const i=m.start+j,lessons=weekLessons(course,i);
+ return `<a class="weekrow" href="${wk(i)}"><span class="weekno">第 ${i+1} 周</span><div><strong>${w.title}</strong><p>${w.question}</p></div><span class="frac ${finished(i)?'complete':''}">${finished(i)?ico('check',15)+'完成':lessons.filter(l=>l.ok).length+' / '+lessons.length}</span></a>`
  }).join('')}</div></section>`;
 }
 function syllabusBlock(){
@@ -205,76 +217,127 @@ function problem(q,i,j,bank=false){
  <span class="mark ${j===2?'opt':''}">${j===2?'选做':'核心'}</span>
  ${bank?`<a class="action" href="${wk(i)}">第 ${i+1} 周</a>`:''}</div>${bank?'':scheduleAction(i,'p'+j)}`;
 }
-function weekStat(){
- $('#weekstat').innerHTML=`<div class="between"><span>${isLLM?'本周进度（段）':'本周必做'}</span><b>${nweek(week)} / ${C.keys.length}</b></div>${progress(nweek(week),C.keys.length)}`
-}
-function reading(w,i){
- const mainCount=isLLM?({2:2,7:3,14:2}[i+1]||1):({5:2,8:2,20:2}[i+1]||1);
- const first=w.refs.slice(0,mainCount),extra=w.refs.slice(mainCount);
- const blind=!isLLM&&i>=22;
- return `<div class="readnow"><h3>${blind?'练完再查':'先读这些'}</h3><p>${esc(w.guide)}</p>
- ${blind?'':refs(first)}
- ${(blind||extra.length)?`<details class="morelinks"><summary>${blind?'练后查阅':'需要时再查'} · ${blind?w.refs.length:extra.length} 份资料${ico('down',16)}</summary>${refs(blind?w.refs:extra)}</details>`:''}</div>`
-}
-function blockGroup(i,k,title,context){
- const id=courseID('llm',i,k),t=mem.tasks[id]||makeTask(id),parts=blocks(t),w=C.weeks[i];
- const total=parts.length,doneCount=parts.filter(b=>b.ok).length;
- const goal=k==='build';
- return `<section class="blockgroup">
- <div class="between"><h3>${title}</h3><small>${doneCount} / ${total} 次</small></div>
- ${goal?`<p class="brief">${esc(context)}</p>`:context?`<details class="morelinks"><summary>原理提要 ${ico('down',16)}</summary><p>${esc(context)}</p></details>`:''}
- ${parts.map(b=>`<label class="unit ${b.date===today()?'current':''}"><input type="checkbox" data-block="${id}" data-idx="${b.index}" ${b.ok?'checked':''}>
- <span><small>第 ${offsets[k]+b.index+1} 次　·　${b.date?pretty(b.date)+'　·　':''}${b.minutes} 分钟</small>${esc(b.text)}</span></label>
- ${k==='test'&&!b.index?`<details class="answer"><summary>对照参考答案 ${ico('down',17)}</summary><p>${esc(w.answer)}</p></details>`:''}`).join('')}
- <div class="blockfoot"><label>${checkbox(i,k,title+'整段完成')}整段完成</label>${scheduleAction(i,k)}</div>
- </section>`
-}
-function weeklyBrief(i,w){
- const tasks=C.keys.map(k=>mem.tasks[courseID(course,i,k)]||makeTask(courseID(course,i,k)));
- const next=isLLM?tasks.flatMap(blocks).filter(b=>b.ok).length:0;
- const hasDates=tasks.some(t=>t.date);
- return `<section class="weekbar card"><div id="weekstat"></div>
- <div class="weekload">${timeText(sum(tasks,'minutes'))+(isLLM?' · 已完成 '+next+'/7 次':' · 选做另计')}</div>
- <button class="btn primary" data-action="plan">${finished(i)?'本周已完成':hasDates?'调整本周安排':'安排本周任务'}</button></section>
- <div class="split guidegrid"><article class="panel card">
- <section class="aim">${label(isLLM?'book':'net',isLLM?'本周问题':'本周交付')}
- <h2>${esc(isLLM?w.question:w.output)}</h2>
- ${isLLM?`<p class="send"><b>本周交付</b> ${esc(w.output)}</p>`:''}
- <p class="prereq"><b>先自查</b> ${esc(w.before)} ${w.prep?`<a class="action" href="${wk(w.prep-1)}">回看第 ${w.prep} 周</a>` :i===0?'答不上来就先用 3 个数练一遍。':''}</p>
- ${reading(w,i)}</section>`
-}
+// A lesson is a view of an existing record. The task IDs and backup schema stay stable.
 const reviewHelp={
  note:'选一道核心题，记下最初的想法、一个反例、修正理由和时空复杂度。',
  d2:'不看题解，每题用 10 分钟写出关键步骤和一个边界样例。标出较弱的一题。',
  d7:'选较弱的一题，从空白重写、跑边界样例并口述复杂度。卡住的步骤下次优先复习。'
 };
-function weekContent(i,w){
- const labIndex=lab.findIndex(([,from,to])=>i+1>=from&&i+1<=to);
- return weeklyBrief(i,w)+(isLLM?
- blockGroup(i,'learn','01　理解原理',w.learn)+blockGroup(i,'build','02　动手实验',w.build)+blockGroup(i,'test','03　独立验收',null):
- `<section><h3>01　理解与实现 · 第 1 天</h3>${task(i,'ds','练习',w.question)}</section>
- <section><h3>02　独立做题 · 第 2、3 天</h3><p class="brief">${i>=22?'计时前用结构练习的 60 分钟回看上个模块的错题。开题后按上方时限独立完成，结束后查看资料。':'每题先用 5 分钟写样例，再独立尝试 25 分钟。卡住只看一个提示，合上后用 20 分钟重写，最后 10 分钟测边界、讲复杂度。'}</p>
- ${w.questions.map((q,j)=>problem(q,i,j)).join('')}<small>每次一题。选做题不计入本周进度。</small></section>
- <section><h3>03　独立验收</h3><p>${esc(w.check[0])}</p><details class="answer"><summary>对照思路 ${ico('down',17)}</summary><p>${esc(w.check[1])}</p></details></section>
- <section><h3>04　复盘与重做</h3><p class="brief">两道核心题中较晚的练习日算第 1 天。第 7 天可能落在下周，届时从复习页进入。</p>${['note','d2','d7'].map((k,j)=>task(i,k,['当天','次日','第 7 天'][j]+' · '+timeText(mem.tasks[courseID(course,i,k)]?.minutes??minutes[k]),reviewHelp[k])).join('')}</section>`)
- +`</article><aside class="card panel">
- <section><h3>本周怎么安排</h3><p class="brief">${isLLM?'按 7 次练习推进。每次完成后勾选，整段进度会自动更新。读过的内容可先自测，通过就跳过精读。':algo.method[0][1]}</p>
- <p class="brief">${isLLM?'时间是预算，提前通过就停下。遇到困难先缩小输入，另留 0–2 小时补缺或复习。':'通过题目后合上答案，说明为什么正确、什么时候失效。独立说不清就写进错题笔记。'}</p></section>
- <section>${note('本周笔记',isLLM?'代码或文件名、运行结果、解释一个错误、下次先解决什么……':'题号、反例、修正理由、复杂度、下次要重写的步骤……','memo'+i)}</section>
- <section><h3>可以进入下一周吗？</h3><p class="brief">${isLLM?'能独立复现实验、解释结果并回答自测，就继续。未通过时只重做失败的一步。':'两题都能讲清关键条件、写出代码并通过边界测试，就可以继续。已排到之后的复习仍会提醒。'}</p>
- ${isLLM?`<a class="action" href="#llm/lab">综合实验 · ${lab[labIndex][0]}</a>`:'<a class="action" href="#review">查看待复习题目</a>'}</section>
- </aside></div>`
+function weekLessons(c,i){
+ const cc=courses[c],w=cc.weeks[i];
+ return cc.keys.flatMap(k=>{
+  const id=courseID(c,i,k),t=mem.tasks[id]||makeTask(id);
+  if(c==='llm')return blocks(t).map(b=>({...b,t,k,phase:{learn:'理解原理',build:'动手实验',test:'独立验收'}[k]}));
+  const q=k[0]==='p'?w.questions[+k[1]]:null;
+  const phase=q?'核心题 '+(+k[1]+1):{ds:'理解与实现',note:'整理错题',d2:'次日重做',d7:'第 7 天重做'}[k];
+  return [{t,k,q,phase,minutes:t.minutes,date:t.date,ok:t.state===2,
+   text:q?`${q.id}. ${q.name}`:reviewHelp[k]||w.question}]
+ }).map((l,j)=>({...l,num:j+1}))
 }
+function nextLesson(items){
+ const pending=items.filter(l=>!l.ok);
+ return pending.find(l=>!(session(l.t)&&l.date>today()))||pending[0]
+}
+function lessonLink(l){
+ const {c,i}=origin(l.t.id);
+ return `#${c}/week/${i+1}/${l.num}`
+}
+function lessonDuration(l){
+ return l.minutes?l.minutes+' 分钟':'未设时长'
+}
+function lessonCheck(l){
+ const {i,c}=origin(l.t.id);
+ const title=`第 ${l.num} 次 · ${l.phase} · ${l.text}`;
+ if(c==='algo')return checkbox(i,l.k,title);
+ return `<input type="checkbox" data-block="${l.t.id}" data-idx="${l.index}" aria-label="${esc(title)}" ${l.ok?'checked':''}>`
+}
+function canScheduleToday(l){
+ return !l.ok&&!l.date&&(!l.index||blocks(l.t).slice(0,l.index).every(b=>b.ok))
+}
+function scheduleLesson(l){
+ const llm=origin(l.t.id).c==='llm';
+ const addNow=canScheduleToday(l);
+ return `<div class="lessonactions">${addNow?button('today','加入今天','add','action',l.t.id):''}
+ ${button('edit',l.ok?'查看记录':llm?(l.date?'调整本段':'安排本段'):(l.date?'调整日期':'安排日期'),'calendar','action',l.t.id)}</div>`
+}
+const readingCount=i=>isLLM?({2:2,7:3,14:2}[i+1]||1):({5:2,8:2,20:2}[i+1]||1);
+function reading(w,i){
+ const mainCount=readingCount(i);
+ const blind=!isLLM&&i>=22;
+ return `<section class="readnow"><h3>${ico('book',17)}${blind?'练完再查':'本周主读'}</h3><p>${esc(w.guide)}</p>
+ ${blind?'':refs(w.refs.slice(0,mainCount))}</section>`
+}
+function extraGuide(w,i){
+ const mainCount=readingCount(i);
+ const more=!isLLM&&i>=22?[]:w.refs.slice(mainCount);
+ return `<details class="knowledge"><summary>${ico('layers',17)}本周知识与补充材料${ico('down',17)}</summary>
+ ${isLLM?`<p><b>原理</b> ${esc(w.learn)}</p><p><b>实验</b> ${esc(w.build)}</p>
+ <p>按 7 次练习推进，基础预算 10 小时。提前通过验收就继续，另留 0–2 小时补缺。</p>`:
+ `<p>先实现结构，再独立完成两道核心题。用较晚的做题日作为第 1 天，第 7 天重做可以排在下周。</p>
+ <p>每题先用 5 分钟写样例，独立尝试 25 分钟。卡住时只看一个提示，合上后用 20 分钟重写，最后 10 分钟测边界、讲复杂度。</p>`}
+ ${more.length?refs(more):''}</details>`
+}
+function lessonFocus(l,w,i){
+ const first=l.num===1,blind=!isLLM&&i>=22;
 
+ const practice=l.q?`<a class="problemLink" href="${l.q.url}" target="_blank" rel="noopener noreferrer">${esc(l.text)} ${ico('link',18)}</a>`:esc(l.text);
+ const quiz=l.k==='test'&&l.index===0;
+ return `<section class="focuslesson" id="lesson" tabindex="-1">
+ <div class="lessonmeta"><b>${l.ok?'回顾':l.date===today()?'今天':'本次'} · 第 ${l.num} 次</b><span>${l.phase}</span><span>${ico('clock',15)}${lessonDuration(l)}</span>${l.date&&l.date!==today()?`<span>${pretty(l.date)}</span>`:''}</div>
+ <h2>${practice}</h2>
+ ${l.q?`<p class="brief">${blind?'计时独立完成，交卷后再看资料。':'先写样例，再独立作答。提交后用边界样例检验，说出时间和空间复杂度。'}</p>`:''}
+ ${l.k==='build'&&!l.index?`<p class="brief"><b>实验要求</b> ${esc(w.build)}</p>`:''}
+ ${quiz?`<details class="answer"><summary>对照参考答案 ${ico('down',17)}</summary><p>${esc(w.answer)}</p></details>`:''}
+ <div class="focusfoot"><label>${lessonCheck(l)}${l.ok?'已完成':'完成本次'}</label>${scheduleLesson(l)}</div>
+ </section>
+ ${first?`<p class="prereq"><b>先自查</b> ${esc(w.before)} ${w.prep?`<a class="action" href="${wk(w.prep-1)}">回看第 ${w.prep} 周</a>`:''}</p>`:''}
+ ${(first&&!blind)?reading(w,i):`<details class="readback"><summary>${ico('book',17)}${blind?'练后查阅':'回看本周主读'}${ico('down',17)}</summary>
+ ${!first?`<p class="prereq"><b>先修</b> ${esc(w.before)} ${w.prep?`<a class="action" href="${wk(w.prep-1)}">回看第 ${w.prep} 周</a>`:''}</p>`:''}
+ ${blind?'<p class="brief">'+esc(w.guide)+'</p>'+refs(w.refs):reading(w,i)}</details>`}
+ `
+}
+function lessonRow(l){
+ return `<div class="lessonrow ${l.ok?'wasdone':''}">
+ ${lessonCheck(l)}<a href="${lessonLink(l)}"><small>第 ${l.num} 次 · ${l.phase} · ${lessonDuration(l)}${l.date?' · '+pretty(l.date):''}</small>
+ <span>${esc(l.text)}</span></a>
+ <button class="iconbtn" data-action="edit" data-id="${l.t.id}" aria-label="调整第 ${l.num} 次所在任务">${ico('more')}</button></div>`
+}
+function weekContent(i,w){
+ const items=weekLessons(course,i),completed=items.filter(l=>l.ok),hasDates=items.some(l=>l.date);
+ const current=items.find(l=>l.num===+location.hash.split('/')[3])||nextLesson(items);
+ const past=completed.filter(l=>l!==current),rest=items.filter(l=>!l.ok&&l!==current);
+ const labIndex=lab.findIndex(([,from,to])=>i+1>=from&&i+1<=to);
+ const optional=isLLM?null:w.questions[2];
+ return `<div class="weekbar">
+ <div id="weekstat"><div class="between"><span>本周进度</span><b>${completed.length} / ${items.length} 次</b></div>${progress(completed.length,items.length)}</div>
+ <small class="weekload">${timeText(sum(items,'minutes'))}${isLLM?'':' · 选做另计'}</small>
+ ${completed.length===items.length?'<b class="action">本周已完成</b>':button('plan',hasDates?'调整本周安排':'安排本周任务','calendar','btn')}</div>
+ <div class="guidegrid"><article class="card lessoncard">
+ ${current?lessonFocus(current,w,i):`<section class="focuslesson" id="lesson" tabindex="-1">
+ <div class="lessonmeta"><b>${ico('check',16)} 本周已完成</b></div><h2>${esc(w.output)}</h2>
+ ${i<C.weeks.length-1?`<a class="btn primary" href="${wk(i+1)}">进入第 ${i+2} 周</a>`:`<a class="action" href="#${course}">回顾整条路线</a>`}</section>${reading(w,i)}`}
+ <section class="checkpoint"><h3>${ico('flag',17)}本周验收</h3>
+ ${isLLM?`<p>${esc(w.question)}</p><p>${esc(w.output)}</p>
+ <a class="action" href="#llm/lab">综合实验 · ${lab[labIndex][0]}</a>`:`<p>${esc(w.output)}</p><p>${esc(w.check[0])}</p>
+ <details class="answer"><summary>对照思路 ${ico('down',17)}</summary><p>${esc(w.check[1])}</p></details>`}</section>
+ </article>
+ <aside class="card lessonplan"><div class="between"><h2>本周安排</h2><small>剩余 ${timeText(sum(items.filter(l=>!l.ok),'minutes'))}</small></div>
+ ${current?`<a class="nowrow" href="${lessonLink(current)}"><b>${current.ok?'回顾':'当前'} · 第 ${current.num} 次</b><span>${current.phase}</span></a>`:''}
+ ${rest.map(lessonRow).join('')}
+ ${past.length?`<details class="past"><summary>已完成 · ${past.length} 次${ico('down',17)}</summary>${past.map(lessonRow).join('')}</details>`:''}
+ ${optional?`<div class="optional">${problem(optional,i,2)}<small>选做不计入本周进度</small></div>`:''}
+ </aside>
+ <div class="card extras">${extraGuide(w,i)}
+ ${note('本周笔记',isLLM?'记录实验文件、运行结果和下次要解决的问题……':'记录题号、反例、解法、复杂度和下次要重写的步骤……','memo'+i,3)}</div></div>`
+}
 function renderWeek(){
  const i=week,w=C.weeks[i],m=w.stage;
  const link=d=>`<a class="btn" href="${wk(i+d)}">${d<0?'上一周':'下一周'}</a>`;
- main.innerHTML=`<div class="intro weekintro"><div><a class="action breadcrumb" href="${mapLink(stage)}">${C.short}　/　${m.title}</a><h1 tabindex="-1">第 ${i+1} 周 · ${w.title}</h1></div>
- ${select('week',i,C.weeks.map((w,j)=>[j,`第 ${j+1} 周 · ${w.title}`]),'选择周次')}</div>
+ main.innerHTML=`<div class="intro weekintro"><div><a class="action breadcrumb" href="${mapLink(stage)}">${C.short}　/　${m.title}</a><h1 tabindex="-1">第 ${i+1} 周 · ${esc(w.title)}</h1></div>
+ ${select('week',i,C.weeks.map((w,j)=>[j,`第 ${j+1} 周`]),'选择周次')}</div>
  ${weekContent(i,w)}
  <div class="between botnav">${i?link(-1):`<a class="btn" href="#${course}">学习路线</a>`}
  ${i<C.weeks.length-1?link(1):`<a class="btn primary" href="#${isLLM?'llm/lab':'algo/bank'}">${isLLM?'综合实验':'算法题库'}</a>`}</div>`;
- weekStat()
 }
 function renderBank(){
  main.innerHTML=`<div class="intro"><div><h1 tabindex="-1">算法题库</h1><p id="bank-summary"></p></div><b class="label" id="count"></b></div>
@@ -536,7 +599,7 @@ function flash(message){
 }
 
 
-const button=(a,t,icon='',cls='btn',value='')=>`<button type="button" class="${cls}" data-action="${a}" data-id="${esc(value)}">${icon?ico(icon,17):''}${esc(t)}</button>`;
+const button=(a,t,icon='',cls='btn',value='')=>`<button type="button" ${a==='search'?'aria-label="搜索课程" ':''}class="${cls}" data-action="${a}" data-id="${esc(value)}">${icon?ico(icon,17):''}${esc(t)}</button>`;
 const popupTitle=t=>`<div class="between"><h2>${esc(t)}</h2>${closeBtn}</div>`;
 const addBtn=()=>button('add','添加任务','add','btn primary');
 const head=(title,d,actions='')=>`<div class="pagehead"><div><h1>${esc(title)}</h1>${d?`<p>${esc(d)}</p>`:''}</div><div class="actions">${actions}</div></div>`;
@@ -544,7 +607,7 @@ const empty=(t,sub)=>`<div class="placeholder">${ico('done',31)}<b>${t}</b><span
 const brand=`<a class="hubbrand" href="#today"><svg width="31" height="31" viewBox="0 0 36 36" aria-hidden="true"><path fill="#3768ec" d="M2 10 14 4v22L2 32z"/><path fill="#2347bb" d="M14 4l10 6v22l-10-6z"/><path fill="#6696ff" d="M24 10l10-6v22L24 32z"/><path d="M7 21l8-7 7 6 7-9" fill="none" stroke="white" stroke-width="2.4"/></svg>Study Hub</a>`;
 const navItems=[['today','今日概览','home'],['tasks','任务清单','todo'],['calendar','日历','calendar'],['projects','项目','folder'],['review','复习','repeat'],['stats','学习统计','chart']];
 function sidebar(){
- const counts={today:neededToday().length,review:dueReviews().length,tasks:pendingTasks().length};
+ const counts={today:neededToday().length,review:dueReviews().length,tasks:pendingTasks().flatMap(occurrences).filter(x=>x.state!==2).length};
  const link=([slug,t,icon])=>`<a class="sideitem ${screen===slug?'active':''}" href="#${slug}" ${screen===slug?'aria-current="page"':''}>${ico(icon,19)}<span>${t}</span>${counts[slug]?`<small>${counts[slug]}</small>`:''}</a>`;
  $('.side').innerHTML=`<div class="sidebrand">${brand}${button('menu','关闭','','closemenu')}</div><div class="navgroup">${navItems.map(link).join('')}</div><h3>学习路线</h3><div class="navgroup">${[['llm','大语言模型','layers'],['algo','数据结构与算法','code']].map(link).join('')}</div><div class="sidebottom">${link(['settings','设置与备份','config'])}<div class="mini line">${ico('db',14)}${transient?'请导出备份':'数据保存在本机'}</div></div>`;
  $('.mobilehead').innerHTML=`${brand}${button('menu','菜单','menu')}`;warn()
@@ -552,6 +615,7 @@ function sidebar(){
 function route(){
  const [a,b,n]=location.hash.slice(1).split('/');
  screen=[...navItems.map(x=>x[0]),'llm','algo','settings'].includes(a)?a:'today';
+ if(screen==='review')reviewTab='now';
  if(screen==='tasks'){scope=['inbox','next','today','late','finished','all'].includes(b)?b:'all';query='';project=''}
  if(['llm','algo'].includes(screen)){
   course=screen;C=courses[course];isLLM=course==='llm';
@@ -565,11 +629,18 @@ function render(top=false){
  base.className='app '+screen;sidebar();
  if(['llm','algo'].includes(screen)){
   ({week:renderWeek,lab:renderLab,bank:renderBank,map:renderMap})[page]();
-  const tabs=[['学习路线','#'+course,'map'],['每周计划',wk(page==='week'?week:page==='map'&&C.weeks[week].stage.i!==stage?C.stages[stage].start:nextWeek()),'week'],isLLM?['综合实验','#llm/lab','lab']:['算法题库','#algo/bank','bank']];
+  const tabs=[['学习路线','#'+course,'map'],['每周计划',wk(page==='week'?week:page==='map'?stageWeek(C.stages[stage]):nextWeek()),'week'],isLLM?['综合实验','#llm/lab','lab']:['算法题库','#algo/bank','bank']];
   main.insertAdjacentHTML('afterbegin',`<div class="courseheader"><div class="tabs">${tabs.map(([name,h,p])=>`<a class="${page===p?'sel':''}" href="${h}">${name}</a>`).join('')}</div>${button('search','搜索','search','action')}</div>`);
  }else ({today:dashboard,tasks:taskPage,calendar:calendarPage,projects:projectPage,review:reviewPage,stats:statsPage,settings})[screen]();
  document.title=(main.querySelector('h1')?.textContent||'Study')+" · Study Hub";
- if(top)window.scrollTo(0,0)
+ if(top){
+  window.scrollTo(0,0);
+  const l=$('#lesson');
+  if(l&&location.hash.split('/')[3]){
+   l.focus({preventScroll:true});
+   if(l.getBoundingClientRect().bottom>window.innerHeight-16)l.scrollIntoView({block:'start'})
+  }
+ }
 }
 function navigate(){if(dialog.open)dialog.close();route();render(true)}
 function changed(msg=''){save();if(dialog.open)dialog.close();render();if(msg)flash(msg)}
@@ -612,49 +683,85 @@ function landscape(){
 }
 const metric=(icon,k,v,d='')=>`<div class="metric"><span>${ico(icon,17)}${k}</span><strong>${v}</strong><small>${d}</small></div>`;
 function courseStatus(c){
- const cc=courses[c],total=cc.keys.length*cc.weeks.length;
+ const cc=courses[c],total=c==='llm'?cc.weeks.reduce((a,w)=>a+w.steps.length,0):cc.keys.length*cc.weeks.length;
  let n=0,wi=-1,first=-1;
- cc.weeks.forEach((_,i)=>cc.keys.forEach(k=>{if(mem[c][key(i,k)])n++;else{
+ cc.weeks.forEach((_,i)=>cc.keys.forEach(k=>{
+  const id=courseID(c,i,k);
+  if(c==='llm')n+=blocks(mem.tasks[id]||makeTask(id)).filter(b=>b.ok).length;
+  else if(mem[c][key(i,k)])n++;
+  if(mem[c][key(i,k)])return;
   if(first<0)first=i;
   const deferred=c==='algo'&&['d2','d7'].includes(k)&&mem.tasks[courseID(c,i,k)]?.date>today();
   if(wi<0&&!deferred)wi=i
- }}));
+ }));
  return {n,total,wi:wi>=0?wi:first>=0?first:cc.weeks.length-1,pc:Math.round(n*100/total)}
 }
-function dashboard(){
- const day=today(),todo=neededToday(),finishedNow=dayList(day).filter(t=>doneOn(t,day)&&(t.finished===day||partAt(t,day)?.ok)),all=todo.concat(finishedNow),c=mem.focus,cc=courses[c],{n,total,wi,pc}=courseStatus(c);
- const next=cc.weeks[wi],ids=cc.keys.map(k=>courseID(c,wi,k)).filter(id=>!mem[c][id.split('.')[1]]&&!mem.tasks[id]);
- const over=pendingTasks().filter(t=>late(t)&&!todo.includes(t));
- main.innerHTML=head('今日概览',dayText(day),addBtn())+
- `<section class="banner">${landscape()}<div class="bannertext"><div class="line eyebrow">${ico('book',16)}${cc.short}　/　第 ${wi+1} 周</div>
- <h2>${n===total?'本课程已完成':next.title}</h2><div class="bannerprogress">${progress(n,total)}<span>${pc}%</span></div>
- <div class="rowbuttons"><a class="btn primary" href="#${c}/week/${wi+1}">${n?'继续学习':'开始学习'}</a>${button('switch','切换课程','repeat','action')}</div></div></section>
- <div class="metrics card">${metric('todo','今日完成',`${finishedNow.length}<small> / ${all.length}</small>`)}${metric('clock','今日学习',timeText(sum(finishedNow.filter(t=>t.finished===day),'actual')))}${metric('calendar','本周完成',complete().filter(t=>t.finished>=monday(day)&&t.finished<=day).length+' 项')}${metric('repeat','待复习',`<a href="#review">${dueReviews().length} 项</a>`)}</div>
- <div class="todaygrid"><section class="card sheet"><div class="between"><h2>今日任务</h2><a class="action" href="#tasks">全部任务</a></div>${quick(day)}
- ${all.map(t=>row(t,false,day)).join('')||`<div class="hintarea"><b>还没有安排任务</b><p>直接输入一件事，或从本周学习计划中挑选。</p></div>`}
- ${over.length?`<a class="over" href="#tasks/late">有 ${over.length} 项逾期任务，查看并重新安排</a>`:''}
- ${ids.length?`<div class="suggest"><div class="between"><h3>本周推荐</h3><a class="action" href="#${c}/week/${wi+1}">查看整周安排</a></div>${ids.slice(0,1).map(id=>{const t=makeTask(id),parts=blocks(t);return `<div class="suggestrow"><div>${esc(t.title)}<small>${parts.length?'分 '+parts.length+' 次 · 每次 '+timeText(parts[0].minutes):timeText(t.minutes)}</small></div>${button('today','加入今天','add','action',id)}</div>`}).join('')}</div>`:''}</section>
- <aside><section class="card sheet"><div class="between"><h2>本周日程</h2><a class="action" href="#calendar">日历</a></div>
- ${range(7).map(i=>{const s=add(monday(day),i),a=dayList(s);return `<button class="dayline ${s===day?'cur':''}" data-action="date" data-id="${s}"><b>${weekDays[dt(s).getDay()]}</b><span>${dt(s).getDate()} 日</span><small>${a.length?a.filter(t=>doneOn(t,s)).length+' / '+a.length:'未安排'}</small></button>`}).join('')}</section>
- <div class="card sheet"><div class="between"><h2>复习提醒</h2><a class="action" href="#review">查看</a></div><p class="quiet">${dueReviews().length?'今天有 '+dueReviews().length+' 项待复习。':'单题和自测完成后次日复习。按周安排的核心题合并重做。'}</p></div></aside></div>`
+function lessonSummary(text){
+ const end=text.indexOf('。',24);
+ return end<0?text:text.slice(0,end+1)
 }
-
-
+function dashboard(){
+ const day=today(),todo=neededToday(),finishedNow=dayList(day).filter(t=>doneOn(t,day)&&(t.finished===day||partAt(t,day)?.ok));
+ const all=todo.concat(finishedNow),c=mem.focus,cc=courses[c],{n,wi}=courseStatus(c);
+ // Follow today's actual schedule, including reviews from a previous week.
+ const scheduled=todo.find(t=>origin(t.id)?.c===c&&origin(t.id)?.k!=='p2'&&t.date&&(!blocks(t).length||partAt(t,day)));
+ const i=scheduled?origin(scheduled.id).i:wi,items=weekLessons(c,i),w=cc.weeks[i];
+ const active=items.find(l=>l.t===scheduled&&l.date===day&&!l.ok)||nextLesson(items);
+ const doneCount=items.filter(l=>l.ok).length,over=pendingTasks().filter(t=>late(t)&&!todo.includes(t));
+ const reviews=dueReviews(),recorded=sum(finishedNow.filter(t=>t.finished===day),'actual');
+ const days=range(7).map(j=>{const s=add(monday(day),j);return {s,tasks:dayList(s)}});
+ const plans=list().flatMap(occurrences).filter(x=>days.some(d=>d.s===(x.date||x.t.due)));
+ const start=!n&&!doneCount;
+ const addNow=active&&canScheduleToday(active);
+ main.innerHTML=head('今日概览',dayText(day),button('add','添加任务','add'))+
+ `<section class="banner ${c==='algo'?'green':''}">${landscape()}<div class="bannertext">
+ <div class="eyebrow">${ico(c==='algo'?'code':'layers',17)}${cc.short} · 第 ${i+1} 周
+ ${button('switch','切换课程','repeat','action')}</div>
+ <h2>${active?esc(w.title):'本课程已完成'}</h2>
+ ${active?`<p class="mission">${esc(lessonSummary(active.text))}</p>
+ <div class="nextmeta"><b>${active.date?pretty(active.date)+' · ':''}第 ${active.num} 次 · ${active.phase}</b>
+ <span>${ico('clock',15)}${lessonDuration(active)}</span><span>本周 ${doneCount}/${items.length} 次</span></div>`:'<p class="mission">可以回看学习笔记，或切换课程继续学习。</p>'}
+ <div class="rowbuttons"><a class="btn primary" href="${active?lessonLink(active):'#'+c}">${ico('play',15)}${active?(start?'开始学习':'继续学习'):'回顾路线'}</a>
+ ${addNow?button('today','加入今天','add','action',active.t.id):`<a class="action" href="#${c}/week/${i+1}">查看周计划</a>`}</div></div></section>
+ <div class="todaygrid"><section class="card sheet agenda"><div class="between"><h2>今日任务 ${all.length?`<small>${finishedNow.length} / ${all.length}</small>`:''}</h2><a class="action" href="#tasks">全部任务</a></div>
+ ${todo.map(t=>row(t,false,day)).join('')}
+ ${!all.length?`<p class="quiet">${addNow?'把上方练习加入今天，或在此添加自己的任务。':'今天还没有安排，可以先查看周计划。'}</p>`:''}
+ ${over.length?`<a class="over" href="#tasks/late">还有 ${over.length} 项逾期任务，查看安排</a>`:''}
+ ${finishedNow.length?`<details class="past"><summary>今天已完成 · ${finishedNow.length} 项 ${ico('down',16)}</summary>${finishedNow.map(t=>row(t,false,day)).join('')}</details>`:''}
+ ${quick(day)}
+ ${all.length?`<div class="recap"><a class="action" href="#stats">${ico('chart',16)}学习统计</a><span>${recorded?'已记录 '+timeText(recorded):'今日完成 '+finishedNow.length+' 项'}</span></div>`:''}</section>
+ <aside class="card sheet days"><div class="between"><h2>本周日程</h2><a class="action" href="#calendar">日历</a></div>
+ <div class="weekdays">${days.map(({s,tasks:a})=>`<button class="dayline ${s===day?'cur':''}" data-action="date" data-id="${s}" aria-label="${s}，${a.length} 项任务，完成 ${a.filter(t=>doneOn(t,s)).length} 项"><span>${weekDays[dt(s).getDay()]}</span><b>${dt(s).getDate()}</b><i class="${a.length?a.every(t=>doneOn(t,s))?'alldone':'planned':''}"></i></button>`).join('')}</div>
+ ${plans.length?`<a class="weeklink" href="#stats">本周完成 <b>${plans.filter(x=>x.state===2).length} / ${plans.length} 项</b></a>`:`<a class="weeklink" href="#${c}/week/${i+1}">从周计划安排学习 ${ico('calendar',16)}</a>`}
+ <a href="#review" class="reviewlink"><span>${ico('repeat',17)}待复习</span><b>${reviews.length?reviews.length+' 项':'暂无'}</b></a>
+ ${reviews.length?`<a class="reviewhint" href="#review">${esc(reviews[0].title)}</a>`:''}</aside></div>`
+}
 const projects=()=>[...new Set(['个人','大语言模型','数据结构与算法',...mem.projects,...list().map(t=>t.project)])];
 function quick(date=''){
  return `<form id="quick" data-day="${date}">${ico('add')}<input aria-label="快速添加任务" placeholder="输入任务，回车添加" maxlength="200" name="title" required><button type="submit">添加</button></form>`
 }
-function row(t,compact=false,day=''){
- const o=origin(t.id),part=partAt(t,day),done=part?part.ok:t.state===2;
+// Use one checkbox per occurrence in every task view, including the board.
+function occurrences(t){
+ const parts=blocks(t);
+ if(!parts.length)return [{t,date:t.date,state:t.state}];
+ const first=parts.find(b=>!b.ok);
+ return parts.map(part=>({t,part,date:part.date,state:part.ok?2:t.state===1&&part===first?1:0}))
+}
+function row(t,compact=false,day='',part=partAt(t,day)){
+ const o=origin(t.id),parts=blocks(t);
+ if(parts.length&&!part)part=parts.find(b=>!b.ok)||parts.at(-1);
+ const done=part?part.ok:t.state===2;
  const tick=part?`data-block="${t.id}" data-idx="${part.index}"`:`data-tick="${t.id}"`;
  const date=part?.date||t.date,estimate=part?.minutes??t.minutes;
- return `<article class="trow ${done?'struck':''} ${compact?'compact':''}"><input type="checkbox" ${tick} aria-label="完成 ${esc(t.title)}${part?' 第 '+(offsets[o.k]+part.index+1)+' 次':''}"  ${done?'checked':''}>
- <div class="tmain">${button('edit',t.title,'','ttitle',t.id)}
- ${part?`<div class="sessionline">第 ${offsets[o.k]+part.index+1} 次 · ${esc(part.text)}</div>`:''}
- <div class="tags">${o?`<a href="#${o.c}/week/${o.i+1}">${o.name} · 第 ${o.i+1} 周</a>`:`<span>${esc(t.project)}</span>`}
- ${t.state===1?'<b>进行中</b>':''}${t.priority?`<b class="prio${t.priority}">${priorities[t.priority]}</b>`:''}
- ${date?`<span class="${late(t)?'due':''}">${pretty(date)}</span>`:''}${t.due?`<span class="${late(t)?'due':''}">${pretty(t.due)} 截止</span>`:''}
- ${t.actual&&!part?`<span>用时 ${timeText(t.actual)}</span>`:estimate?`<span>预计 ${timeText(estimate)}</span>`:''}
+ const num=part?offsets[o.k]+part.index+1:o?courses[o.c].keys.indexOf(o.k)+1:0;
+ const link=o?`#${o.c}/week/${o.i+1}${num?'/'+num:''}`:'';
+ return `<article class="trow ${done?'struck':''} ${compact?'compact':''}"><input type="checkbox" ${tick} aria-label="完成 ${esc(t.title)}${part?' 第 '+num+' 次':''}" ${done?'checked':''}>
+ <div class="tmain">${o?`<a class="ttitle" href="${link}">${esc(t.title)}</a>`:button('edit',t.title,'','ttitle',t.id)}
+ ${part?`<div class="sessionline"><b>第 ${num} 次</b> · ${esc(part.text)}</div>`:''}
+ <div class="tags">${o?`<a href="${link}">${o.name} · 第 ${o.i+1} 周</a>`:`<span>${esc(t.project)}</span>`}
+ ${t.state===1&&!part?'<b>进行中</b>':''}${t.priority?`<b class="prio${t.priority}">${priorities[t.priority]}</b>`:''}
+ ${date?`<span class="${!done&&late(t)?'due':''}">${pretty(date)}</span>`:''}${t.due?`<span class="${!done&&late(t)?'due':''}">${pretty(t.due)} 截止</span>`:''}
+ ${t.actual&&!part?`<span>用时 ${timeText(t.actual)}</span>`:estimate?`<span>${part?'本次 '+estimate+' 分钟':'预计 '+timeText(estimate)}</span>`:''}
  ${t.kids.length?`<span>子任务 ${t.kids.filter(k=>k.ok).length}/${t.kids.length}</span>`:''}${safeUrl(t.url)?`<a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">资料</a>`:''}</div></div>
  <button data-action="edit" data-id="${t.id}" aria-label="编辑 ${esc(t.title)}" class="iconbtn">${ico('more')}</button></article>`
 }
@@ -662,16 +769,29 @@ const scopes=[['all','全部'],['inbox','收集箱'],['today','今天'],['next',
 function taskPage(){
  main.innerHTML=head('任务清单','安排课程练习、个人待办和项目任务。',button('ai','智能拆分','spark')+addBtn())+`<section class="card sheet">
  <div class="tabbox"><div class="tabs">${scopes.map(([s,name])=>`<a class="${scope===s?'sel':''}" href="#tasks/${s}">${name}</a>`).join('')}</div><div class="mode">${button('list','清单','',viewMode==='list'?'on':'')}${button('board','看板','',viewMode==='board'?'on':'')}</div></div>
- <div class="filters"><input class="field" type="search" aria-label="搜索任务" id="qtask" placeholder="搜索任务或备注" value="${esc(query)}">${select('project',project,[['','全部项目'],...projects().map(p=>[esc(p),p])],'筛选项目')}</div>
+ <div class="filters"><input class="field" type="search" aria-label="搜索任务" id="qtask" placeholder="搜索任务" value="${esc(query)}">${select('project',project,[['','全部项目'],...projects().map(p=>[esc(p),p])],'筛选项目')}</div>
  ${quick(scope==='today'?today():'')}<div id="tasks"></div></section>`;taskRows()
 }
 function taskRows(){
- const subset=list().filter(t=>!project||t.project===project).filter(t=>(t.title+t.note).toLowerCase().includes(query.toLowerCase().trim())).filter(t=>({
-  all:true,inbox:!t.date&&!t.due&&t.state!==2,today:dayList(today()).includes(t),next:t.state!==2&&[t.date,t.due,...blocks(t).filter(b=>!b.ok).map(b=>b.date)].some(d=>d>=today()&&d<=add(today(),6)),late:late(t),finished:t.state===2
- })[scope]).sort((a,b)=>(a.state===2)-(b.state===2)||b.priority-a.priority||(a.date||'z').localeCompare(b.date||'z'));
+ const day=today(),until=add(day,6),q=query.toLowerCase().trim();
+ const subset=list().filter(t=>!project||t.project===project).flatMap(occurrences)
+  .filter(({t,part})=>(t.title+t.note+(part?.text||'')).toLowerCase().includes(q))
+  .filter(({t,part,date,state})=>{
+   const due=t.due&&(!part||!partAt(t,t.due)&&part.index===blocks(t).find(b=>!b.ok)?.index)?t.due:'';
+   switch(scope){
+    case 'inbox':return !date&&!t.due&&state!==2;
+    case 'today':return part?date===day||due===day||(!partAt(t,day)&&t.finished===day&&part.index===blocks(t).length-1):onDay(t,day);
+    case 'next':return state!==2&&[date,due].some(d=>d>=day&&d<=until);
+    case 'late':return state!==2&&late(t);
+    case 'finished':return state===2;
+    default:return true
+   }
+  }).sort((a,b)=>(a.state===2)-(b.state===2)||b.t.priority-a.t.priority||(a.date||'z').localeCompare(b.date||'z'));
  $('#tasks').innerHTML=viewMode==='board'?`<div class="kanban">${states.map((s,i)=>{
- const ts=subset.filter(t=>t.state===i);return `<section data-lane="${i}"><h3>${s} · ${ts.length}</h3>${ts.map(t=>`<div draggable="true" data-drag="${t.id}">${row(t,true)}${select('move:'+t.id,t.state,states.map((s,j)=>[j,s]),'移动任务')}</div>`).join('')}</section>`
- }).join('')}</div>`:subset.map(t=>row(t,false,scope==='today'?today():'')).join('')||empty('此处没有任务',scope==='inbox'?'未安排日期的待办会留在这里。':'换一个筛选条件，或添加新任务。')
+ const ts=subset.filter(x=>x.state===i);return `<section data-lane="${i}"><h3>${s} · ${ts.length}</h3>${ts.map(({t,part})=>part?
+  `<div class="blocktile">${row(t,true,'',part)}</div>`:
+  `<div draggable="true" data-drag="${t.id}">${row(t,true)}${select('move:'+t.id,t.state,states.map((s,j)=>[j,s]),'移动任务')}</div>`).join('')}</section>`
+ }).join('')}</div>`:subset.map(({t,part})=>row(t,false,'',part)).join('')||empty('此处没有任务',scope==='inbox'?'未安排日期的待办会留在这里。':'换一个筛选条件，或添加新任务。')
 }
 function calendarPage(){
  const mo=calendarDay.slice(0,7),first=mo+'-01',start=monday(first),nd=new Date(dt(first).getFullYear(),dt(first).getMonth()+1,0).getDate();
@@ -683,10 +803,10 @@ function calendarPage(){
 function projectPage(){
  main.innerHTML=head('项目','用项目组织任务，也可以把它当成自己的学习路线。',button('newProject','新建项目','add','btn primary'))+`<div class="projectgrid">
  ${projects().filter(p=>!['大语言模型','数据结构与算法'].includes(p)||list().some(t=>t.project===p)).map(p=>{
-  const tasks=list().filter(t=>t.project===p),n=tasks.filter(t=>t.state===2).length;
+  const tasks=list().filter(t=>t.project===p).flatMap(occurrences),n=tasks.filter(x=>x.state===2).length;
   return `<section class="card sheet"><div class="between"><h2>${esc(p)}</h2>${button('projectTask','添加','add','action',p)}</div>
   <div class="projectbar">${progress(n,tasks.length||1)}<small>${n} / ${tasks.length}</small></div>
-  ${tasks.map(t=>row(t)).join('')||'<p class="quiet">添加第一项任务，开始规划。</p>'}
+  ${tasks.map(({t,part})=>row(t,false,'',part)).join('')||'<p class="quiet">添加第一项任务，开始规划。</p>'}
   ${!tasks.length&&mem.projects.includes(p)?button('deleteProject','移除空项目','','action danger',p):''}</section>`}).join('')}</div>`
 }
 const field=(label,input)=>`<label>${label}${input}</label>`;
@@ -701,8 +821,8 @@ function editTask(id='',p=screen==='tasks'?project:''){
  ${o?`<div class="source"><a class="action" href="#${o.c}/week/${o.i+1}">${o.name} · 第 ${o.i+1} 周</a><p>${esc(o.w[o.k]||reviewHelp[o.k]||(o.k.startsWith('p')&&o.w.questions[+o.k[1]].name)||o.w.question)}</p></div>`:''}
  <div class="pair">${field(o?.c==='llm'?'本段开始日':'计划日期',textField('date',t.date,'date'))}${field('截止日期',textField('due',t.due,'date'))}</div>
  <div class="actions">${button('setToday','今天','','action')}${button('setTomorrow','明天','','action')}${button('unset','清空计划日期','','action')}</div>
- <div class="pair">${field(o?.c==='llm'?'整段状态':'状态',choices('state',states,t.state))}${field('优先级',choices('priority',priorities,t.priority))}
- ${field('预计分钟',textField('minutes',t.minutes||'','number','min="0" max="99999"'))}${field(o?.c==='llm'?'整段实际分钟':'实际分钟',textField('actual',t.actual||'','number','min="0" max="99999"'))}</div>
+ <div class="pair">${o?.c==='llm'?`<div class="segmentInfo">本段进度 <b>${blocks(t).filter(b=>b.ok).length} / ${blocks(t).length} 次</b><small>请按次勾选练习</small></div>`:field('状态',choices('state',states,t.state))}${field('优先级',choices('priority',priorities,t.priority))}
+ ${field(o?.c==='llm'?'整段预计分钟':'预计分钟',textField('minutes',t.minutes||'','number','min="0" max="99999"'))}${field(o?.c==='llm'?'整段实际分钟':'实际分钟',textField('actual',t.actual||'','number','min="0" max="99999"'))}</div>
  ${!o?field('所属项目',choices('project',names,names.indexOf(t.project))):''}
  ${o?.k.startsWith('p')?field('首次解题情况',choices('first',['未记录','独立完成','阅读提示','阅读题解'],Number(t.first)||0)):''}
  <label class="linecheck"><input name="repeat" type="checkbox" ${t.repeat?'checked':''}>完成后安排间隔复习</label>
@@ -717,7 +837,9 @@ function commitTask(form,d){
  if(!d.title.trim())return form.elements.title.focus();
  if(d.url&&!safeUrl(d.url)){form.elements.url.setCustomValidity('请使用 HTTP 或 HTTPS 链接');form.elements.url.reportValidity();return}
  Object.assign(t,{title:d.title.trim(),date:d.date,due:d.due,note:d.note,minutes:+d.minutes,actual:+d.actual,priority:+d.priority,url:d.url,repeat:!!d.repeat,first:d.first||'',project:origin(id)?.name||projects()[Number(d.project)]||'个人',kids:$$('.child').map(el=>({title:el.lastElementChild.value.trim(),ok:el.firstElementChild.checked})).filter(x=>x.title)});
- mark(t,+d.state);if(!t.repeat)t.next='';else if(t.state===2&&!t.next)t.next=add(today(),1);
+ if(origin(id)?.c==='llm')mem.tasks[id]=t;
+ else mark(t,+d.state);
+ if(!t.repeat)t.next='';else if(t.state===2&&!t.next)t.next=add(today(),1);
  changed('任务已保存')
 }
 function planWeek(){
@@ -760,12 +882,27 @@ function refreshPlan(changedField){
  const conflict=ranges.some(([start],i)=>i>0&&(isLLM?start<=ranges[i-1][1]:start<ranges[i-1][1]));
  $('#planTotal').textContent=`已选 ${selected.length} 项 · 预计 ${timeText(selected.reduce((n,el)=>n+Number(el.dataset.minutes),0))}`+(conflict?'。有日期重叠或先后颠倒，请核对自定义安排。':'')
 }
+function reviewItem(t){
+ const o=origin(t.id),group=session(t)&&reviewTab!=='history';
+ const status=reviewTab==='history'?'复习记录':reviewTab==='later'?'即将复习':'待复习';
+ const name=esc(t.title);
+ const num=o?.c==='llm'?offsets[o.k]+1:o?courses[o.c].keys.indexOf(o.k)+1:0;
+ const link=o?`#${o.c}/week/${o.i+1}${num?'/'+num:''}`:'';
+ return `<article class="reviewrow">
+ <div class="reviewmeta"><b>${status}</b>${t.next&&reviewTab!=='history'?`<span>${pretty(t.next)}${t.next<today()?' · 已到期':''}</span>`:''}
+ ${o?`<a class="action" href="${link}">${o.name} · 第 ${o.i+1} 周</a>`:''}</div>
+ <div class="between"><h3>${name}</h3><button class="iconbtn" data-action="edit" data-id="${t.id}" aria-label="编辑 ${name}">${ico('more')}</button></div>
+ ${group?`<p class="quiet">${reviewHelp[o.k]}</p><div class="refs">${o.w.questions.slice(0,2).map(q=>`<a class="chip" target="_blank" rel="noopener noreferrer" href="${q.url}">${q.id}. ${esc(q.name)}${ico('link',14)}</a>`).join('')}</div>
+ ${button('redone','完成本次重做','check','btn',t.id)}`:
+ `<div class="tags">${safeUrl(t.url)?`<a target="_blank" rel="noopener noreferrer" href="${esc(t.url)}">打开资料</a>`:''}${t.first&&+t.first?`<span>首次${['','独立完成','阅读提示','阅读题解'][+t.first]||''}</span>`:''}<span>已复习 ${t.reviews.length} 次</span></div>
+ ${reviewTab==='history'?t.reviews.map(r=>`<p class="quiet">${r.date}　${levels[r.level]}</p>`).join(''):`<div class="actions">${levels.map((s,i)=>button('rate',s,'','btn level'+i,t.id+'|'+i)).join('')}</div>`}`}
+ </article>`
+}
 function reviewPage(){
  const showItems=reviewTab==='now'?dueReviews():reviewTab==='later'?reviewQueue().filter(t=>t.next>today()):complete().filter(t=>t.reviews.length);
- main.innerHTML=head('复习',`今天还有 ${dueReviews().length} 项待复习。回忆或重写之后，再评价掌握程度。`)+`<section class="card sheet">
+ main.innerHTML=head('复习',`今天还有 ${dueReviews().length} 项待复习。回忆或重写后，评价掌握程度。整组重做会同步到周计划。`)+`<section class="card sheet">
  <div class="tabs">${[['now','待复习'],['later','即将复习'],['history','复习记录']].map(([a,t])=>button('reviewTab',t,'',reviewTab===a?'sel':'',a)).join('')}</div>
- ${showItems.map(t=>session(t)&&reviewTab!=='history'?`<div class="reviewrow">${row(t)}<p class="quiet">${reviewHelp[origin(t.id).k]} 勾选后同步到周计划。</p></div>`:`<div class="reviewrow">${row(t)}<div class="tags"><span>下次 ${t.next}</span>${t.first&&+t.first?`<span>首次${['','独立完成','阅读提示','阅读题解'][+t.first]||''}</span>`:''}<span>已复习 ${t.reviews.length} 次</span></div>
- ${reviewTab==='history'?t.reviews.map(r=>`<p class="quiet">${r.date}　${levels[r.level]}</p>`).join(''):`<div class="actions">${levels.map((s,i)=>button('rate',s,'','btn level'+i,t.id+'|'+i)).join('')}</div>`}</div>`).join('')||empty('暂无记录','完成算法题、LLM 自测或开启了复习的个人任务后，这里会自动更新。')}
+ ${showItems.map(reviewItem).join('')||empty('暂无记录','完成算法题、LLM 自测或开启了复习的个人任务后，这里会自动更新。')}
  </section><div class="card sheet"><h3>如何安排复习</h3><p class="quiet">按周安排的算法核心题合并为第 2 天和第 7 天两轮复习，与任务清单共用同一条记录。第 7 天完成后，开启复习的核心题在 7 天后转为单题复习。额外复习优先占用选学时间，积压时先做错题。单独完成的题目和自测从次日开始复习。连续选“已掌握”时，后续间隔依次为 5、7、16、30 天。选择“没掌握”会重置到明天，“基本掌握”安排在 3 天后。可在任务中关闭复习。</p></div>`
 }
 function rate(id){
@@ -776,25 +913,32 @@ function rate(id){
 
 
 function statsPage(){
- const days=range(7).map(i=>add(logDay,i)),ts=list().filter(t=>days.includes(t.date||t.due)),finished=complete().filter(t=>days.includes(t.finished));
+ const days=range(7).map(i=>add(logDay,i));
+ const ts=list().flatMap(occurrences).filter(x=>days.includes(x.date||x.t.due));
+ const finished=complete().filter(t=>days.includes(t.finished));
  const hours=days.map(s=>sum(finished.filter(t=>t.finished===s),'actual')),max=Math.max(...hours,30);
- const tally={};complete().forEach(t=>{if(t.finished)tally[t.finished]=(tally[t.finished]||0)+1;t.reviews.forEach(r=>tally[r.date]=(tally[r.date]||0)+1)});
+ const tally={},addDay=d=>{if(d)tally[d]=(tally[d]||0)+1};
+ for(const t of list()){
+  if(t.sessions?.some(Boolean))t.sessions.forEach(addDay);
+  else addDay(t.finished);
+  t.reviews.forEach(r=>addDay(r.date))
+ }
  let streak=0;for(let d=tally[today()]?today():add(today(),-1);tally[d];d=add(d,-1))streak++;
  const cells=range(7*21).map(i=>{const s=add(monday(today()),i-140),n=tally[s]||0;return `<i title="${s} · ${n} 项" class="heat${s>today()?'x':Math.min(n,4)}"></i>`}).join('');
  main.innerHTML=head('学习统计',`${logDay} 至 ${days[6]}`,button('prevWeek','上周')+button('thisWeek','本周')+button('nextWeek','下周'))+
- `<div class="metrics card">${metric('todo','计划完成率',ts.length?Math.round(ts.filter(t=>t.state===2).length*100/ts.length)+'%':'—')}${metric('clock','计划用时',timeText(sum(ts,'minutes')))}${metric('done','实际用时',timeText(sum(finished,'actual')))}${metric('flag','当前连续学习',streak+' 天')}</div>
+ `<div class="metrics card">${metric('todo','计划完成率',ts.length?Math.round(ts.filter(t=>t.state===2).length*100/ts.length)+'%':'—')}${metric('clock','计划用时',timeText(ts.reduce((sum,x)=>sum+(x.part?.minutes??x.t.minutes),0)))}${metric('done','实际用时',timeText(sum(finished,'actual')))}${metric('flag','当前连续学习',streak+' 天')}</div>
  <div class="todaygrid"><div><section class="sheet card"><h2>每日学习时长</h2><div class="bars">${hours.map((n,i)=>`<div><small>${n} 分</small><i style="height:${n/max*110+3}px"></i><small>周${weekDays[dt(days[i]).getDay()]}</small></div>`).join('')}</div><p class="quiet">完成率按计划日期统计，实际用时按任务完成日统计。LLM 各次练习合并为整段计时。在任务详情中填写实际分钟。</p></section>
- <section class="card sheet"><div class="between"><h2>学习热力图</h2><small>近 21 周</small></div><div class="heat">${cells}</div><div class="line heatkey"><small>少</small>${range(5).map(i=>`<i class="heat${i}"></i>`).join('')}<small>多</small></div><p class="quiet">统计每天完成的任务和复习次数。旧版记录没有日期时只计入课程进度。</p></section></div>
+ <section class="card sheet"><div class="between"><h2>学习热力图</h2><small>近 21 周</small></div><div class="heat">${cells}</div><div class="line heatkey"><small>少</small>${range(5).map(i=>`<i class="heat${i}"></i>`).join('')}<small>多</small></div><p class="quiet">按实际勾选日统计练习与复习次数。只有整段日期的旧记录计为一次，缺少日期时只计入课程进度。</p></section></div>
  <aside><section class="card sheet"><h2>学习进度</h2>${['llm','algo'].map(c=>{const r=courseStatus(c);return `<div class="statlink"><a class="between" href="#${c}">${courses[c].short}<b>${r.pc}%</b></a>${progress(r.n,r.total)}<small>${r.n} / ${r.total} 项必做</small></div>`}).join('')}<p class="quiet">已完成 ${complete().filter(t=>origin(t.id)?.k.startsWith('p')).length} / 72 道算法题</p></section>
  <div class="sheet card"><h2>每周复盘</h2><textarea id="journal" aria-label="每周复盘" rows="6" placeholder="这周学到了什么？还有什么疑问？下周打算怎样调整？">${esc(mem.journal[logDay])}</textarea>${button('markdown','导出周报','save')}</div></aside></div>`
 }
 function markdown(all=false){
- const start=logDay,end=add(logDay,6),tasks=list().filter(t=>all||[t.date,t.finished,t.due].some(d=>start<=d&&d<=end));
+ const start=logDay,end=add(logDay,6),tasks=list().filter(t=>all||[t.date,t.finished,t.due,...blocks(t).map(b=>b.date),...(t.sessions||[])].some(d=>start<=d&&d<=end));
  const md=s=>String(s||'').replace(/</g,'&lt;').replace(/>/g,'&gt;');
  let body=`# ${all?'Study Hub 学习笔记':start+' 学习周报'}\n\n`;
  for(const p of projects()){
   const group=tasks.filter(t=>t.project===p);if(!group.length)continue;
-  body+=`## ${md(p)}\n\n`+group.map(t=>`- [${t.state===2?'x':' '}] ${md(t.title)}　${t.finished||t.date||''}　${t.actual||0} 分钟${t.note?'\n  '+md(t.note):''}`+t.kids.map(k=>`\n  - [${k.ok?'x':' '}] ${md(k.title)}`).join('')).join('\n')+'\n\n'
+  body+=`## ${md(p)}\n\n`+group.map(t=>`- [${t.state===2?'x':' '}] ${md(t.title)}${blocks(t).length?'（完成 '+blocks(t).filter(b=>b.ok).length+'/'+blocks(t).length+' 次）':''}　${t.finished||t.date||''}　${t.actual||0} 分钟${t.note?'\n  '+md(t.note):''}`+t.kids.map(k=>`\n  - [${k.ok?'x':' '}] ${md(k.title)}`).join('')).join('\n')+'\n\n'
  }
  if(all){
   for(const [c,v] of Object.entries(courses))v.weeks.forEach((w,i)=>{const s=mem[c]['memo'+i];if(s)body+=`## ${v.short} · ${w.title}\n\n${md(s)}\n\n`});
@@ -925,20 +1069,39 @@ root.addEventListener('change',async e=>{
  if(t.closest('#plan')){refreshPlan(t);return}
  if(k==='week'){location.hash=wk(+t.value);return}
  if(k==='project'){project=t.value;taskRows();return}
- if(k?.startsWith('move:')){mark(mem.tasks[k.slice(5)],+t.value);changed();return}
+ if(k?.startsWith('move:')){const item=mem.tasks[k.slice(5)];if(!blocks(item).length){mark(item,+t.value);changed()}return}
  if(k){filters[k]=t.value;bankRows();return}
- if(t.dataset.block){
-  const id=t.dataset.block,j=+t.dataset.idx;
-  const expanded=$$('.guidegrid details').map(d=>d.open);
-  toggleBlock(id,j,t.checked);changed();
-  $$('.guidegrid details').forEach((d,n)=>d.open=expanded[n]);
-  root.querySelector(`[data-block="${id}"][data-idx="${j}"]`)?.focus({preventScroll:true});
+ if(t.dataset.tick){
+  const item=mem.tasks[t.dataset.tick];
+  if(!blocks(item).length){mark(item,t.checked?2:0);changed()}
   return
  }
- if(t.dataset.tick){mark(mem.tasks[t.dataset.tick],t.checked?2:0);changed();return}
- if(t.dataset.task){
-  const id=course+'.'+t.dataset.task;mark(mem.tasks[id]||makeTask(id),t.checked?2:0);
-  if(page==='bank'){save();bankRows();sidebar()}else changed();return
+ if(t.dataset.block||t.dataset.task){
+  const current=!!t.closest('#lesson'),past=t.closest('.past')?.open;
+  const lessonView=!!$('.guidegrid');
+  const keep=$$('.guidegrid details[open]').map(el=>el.className);
+  if(t.dataset.block)toggleBlock(t.dataset.block,+t.dataset.idx,t.checked);
+  else{
+   const id=course+'.'+t.dataset.task;
+   mark(mem.tasks[id]||makeTask(id),t.checked?2:0);
+   if(page==='bank'){save();bankRows();sidebar();return}
+  }
+  if(current&&location.hash!==wk(week)){
+   try{history.replaceState(null,'',wk(week))}catch{location.hash=wk(week)}
+  }
+  changed();
+  if(lessonView){
+   for(const el of $$('.guidegrid details')){
+    if(keep.includes(el.className)&&(!current||el.matches('.knowledge')))el.open=true
+   }
+   if(current){
+    const target=$('#lesson');
+    target.focus({preventScroll:true});
+    if(target.getBoundingClientRect().top<0)target.scrollIntoView({block:'start'});
+    flash(t.checked?'本次已完成':'已撤销本次完成')
+   }
+  }else if(past&&$('.past'))$('.past').open=true;
+  return
  }
  if(t.id==='file'){
   try{if(t.files[0])importPreview(JSON.parse(await t.files[0].text()))}catch{flash('未能读取 JSON 文件。')}t.value=''
@@ -948,7 +1111,7 @@ root.addEventListener('dragstart',e=>{const t=e.target.closest('[data-drag]');if
 root.addEventListener('dragover',e=>{if(e.target.closest('[data-lane]'))e.preventDefault()});
 root.addEventListener('drop',e=>{
  const lane=e.target.closest('[data-lane]'),id=e.dataTransfer.getData('text/study-task');
- if(lane&&Object.hasOwn(mem.tasks,id)){e.preventDefault();mark(mem.tasks[id],+lane.dataset.lane);changed()}
+ if(lane&&Object.hasOwn(mem.tasks,id)&&!blocks(mem.tasks[id]).length){e.preventDefault();mark(mem.tasks[id],+lane.dataset.lane);changed()}
 });
 root.addEventListener('click',e=>{
  const el=e.target.closest('button,a');if(!el)return;
@@ -960,8 +1123,8 @@ root.addEventListener('click',e=>{
   stage=+el.dataset.stage;
   for(const node of $$('[data-stage]'))node.setAttribute('aria-pressed',String(node===el));
   $('#detail').innerHTML=detail(C.stages[stage]);
-  const activeWeek=nextWeek();
-  $('.courseheader .tabs a:nth-child(2)').href=wk(C.weeks[activeWeek].stage.i===stage?activeWeek:C.stages[stage].start);
+  $('.stageactions').innerHTML=stageActions(C.stages[stage]);
+  $('.courseheader .tabs a:nth-child(2)').href=wk(stageWeek(C.stages[stage]));
   try{history.replaceState(null,'',mapLink(stage))}catch{location.hash=mapLink(stage)}
   if(window.innerWidth<760)$('#detail').scrollIntoView({block:'start'});
   return
@@ -981,7 +1144,13 @@ root.addEventListener('click',e=>{
  case 'setToday':case 'setTomorrow':case 'unset':$('#editor [name=date]').value=a==='unset'?'':add(today(),a==='setToday'?0:1);break;
  case 'delete':show(popupTitle('确认移除')+`<p>将移除这项任务和关联的复习记录。${origin(id)?'课程仍会保留相应练习，完成标记将重置。':''}</p><div class="actions">${button('edit','返回','','btn',id)}${button('remove','确认移除','','btn danger',id)}</div>`);break;
  case 'remove':mark(mem.tasks[id],0);delete mem.tasks[id];changed('已移除');break;
- case 'today':onDate(id,today());changed('已加入今天');break;
+ case 'today':{
+  const parts=blocks(mem.tasks[id]||makeTask(id));
+  const start=parts.find(b=>!b.ok)?.index||0;
+  onDate(id,add(today(),-start));
+  const remaining=parts.filter(b=>!b.ok&&b.index>start).length;
+  changed(remaining?'本次已加入今天，其余 '+remaining+' 次按天顺排':'已加入今天');break
+ }
  case 'plan':planWeek();break;
  case 'board':case 'list':viewMode=a;taskPage();break;
  case 'newProject':show(popupTitle('新建项目')+`<form id="project">${field('项目名称',textField('name','','text','required maxlength="60" placeholder="例如，论文阅读"'))}<p id="projectError"></p>${actions('创建项目')}</form>`);$('#project input').focus();break;
@@ -990,6 +1159,11 @@ root.addEventListener('click',e=>{
  case 'now':calendarDay=today();calendarPage();break;
  case 'prev':case 'next':{const d=dt(calendarDay.slice(0,7)+'-01');d.setMonth(d.getMonth()+(a==='next'?1:-1));calendarDay=ymd(d);calendarPage();break}
  case 'reviewTab':reviewTab=id;reviewPage();break;
+ case 'redone':{
+  const item=mem.tasks[id];
+  if(item&&session(item)&&item.state!==2){mark(item,2);changed('已完成本次重做，周计划已同步')}
+  break
+ }
  case 'rate':rate(id);break;
  case 'prevWeek':case 'nextWeek':case 'thisWeek':logDay=a==='thisWeek'?monday(today()):add(logDay,a==='nextWeek'?7:-7);statsPage();break;
  case 'markdown':case 'notes':markdown(a==='notes');break;

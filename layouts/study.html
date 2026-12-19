@@ -12,15 +12,25 @@
     }
   }
 
-  body:has(#study-hub[data-school]) {background:var(--theme);margin:0}
-  body:has(#study-hub[data-school]) > :is(header,footer) {display:none}
-  body:has(#study-hub[data-school]) .main {max-width:none;width:auto;margin:0;padding:0}
+  body:has(#study-hub:is([data-school],[data-desk])) {background:var(--theme);margin:0}
+  body:has(#study-hub:is([data-school],[data-desk])) > :is(header,footer) {display:none}
+  body:has(#study-hub:is([data-school],[data-desk])) .main {max-width:none;width:auto;margin:0;padding:0}
+  #study-hub .study-lock {--accent:#066e9e}
+  #study-hub .study-lock :is(.lock-field,button[type=submit]) {border-radius:6px}
+  #study-hub .study-lock .lock-art, #study-hub .lock-body>p {display:none}
+  #study-hub .study-lock section {border-radius:8px;border-top:3px solid var(--accent);max-width:390px;box-shadow:0 10px 32px #1e41650c}
+  #study-hub .lock-body {text-align:left;padding:30px}
+  #study-hub .study-lock h1 {margin:0 0 25px;font-size:25px;font-weight:600;letter-spacing:-.45px;display:flex;align-items:center;gap:10px}
+  #study-hub .study-lock h1::before {content:"";width:29px;height:27px;background:#0877a7;clip-path:polygon(0% 8%,20% 10%,47% 23%,47% 92%,20% 80%,0% 78%,0% 8%,100% 8%,100% 78%,80% 80%,53% 92%,53% 23%,80% 10%,100% 8%)}
+  #study-hub .study-lock [type=submit] {box-shadow:none}
+  #study-hub .study-lock small {text-align:center}
+  @media(max-width:480px){#study-hub .lock-body{padding:24px 21px}}
 </style>
 <link id="study-css" rel="stylesheet" href="{{ "study-app/style.css" | relURL }}?v=lock1">
 <div id="study-hub" lang="zh-CN">
   <p>正在载入密码验证…</p>
   <noscript>请启用 JavaScript 以管理个人学习任务。</noscript>
 </div>
-<script defer src="{{ "study-app/course.js" | relURL }}?v=fa20b"></script>
+<script defer src="{{ "study-app/course.js" | relURL }}?v=guide1"></script>
 <script defer src="{{ "study-app/hub.js" | relURL }}?v=lock1"></script>
 {{- end -}}
